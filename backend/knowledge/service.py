@@ -3,6 +3,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.chunking.models import Chunk
 from backend.knowledge.models import Document, KnowledgeBase
 
 
@@ -54,9 +55,11 @@ def get_kb_stats(db: Session, kb: KnowledgeBase) -> dict:
             func.max(Document.updated_at),
         ).where(Document.knowledge_base_id == kb.id)
     ).one()
-    # chunk_count 待 chunks 表（M-04）接入后统计
+    chunk_count = db.scalar(
+        select(func.count(Chunk.id)).where(Chunk.knowledge_base_id == kb.id)
+    )
     return {
         "document_count": doc_count,
-        "chunk_count": 0,
+        "chunk_count": chunk_count,
         "last_document_at": last_doc_at,
     }

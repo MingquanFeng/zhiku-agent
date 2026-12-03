@@ -17,6 +17,8 @@ class Block:
     level: int | None = None
     page: int | None = None
     heading_path: tuple[str, ...] = ()
+    language: str | None = None  # 代码块语言
+    metadata: dict | None = None
 
 
 @dataclass
@@ -44,6 +46,8 @@ class ParsedDocument:
                     "level": b.level,
                     "page": b.page,
                     "heading_path": list(b.heading_path),
+                    "language": b.language,
+                    "metadata": b.metadata,
                 }
                 for b in self.blocks
             ],

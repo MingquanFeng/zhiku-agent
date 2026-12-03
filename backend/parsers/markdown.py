@@ -53,6 +53,7 @@ class MarkdownParser(DocumentParser):
                             type="code",
                             text="\n".join(code_buf),
                             heading_path=tuple(headings),
+                            language=code_lang,
                         )
                     )
                     code_buf.clear()

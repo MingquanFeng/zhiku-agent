@@ -1,7 +1,7 @@
 """知识采集与导入服务（M-02，PRD 第 5 章）。
 
 任务状态机（PRD 5.5）：
-    pending → parsing → completed | partial | failed | cancelled
+    pending → parsing → cleaning → chunking → completed | partial | failed
 单个文件失败不导致整批失败（PRD 5.5）；
 重复文件按内容哈希检测并默认跳过（PRD 5.6，MVP 策略）。
 """
@@ -15,6 +15,8 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from backend.chunking import DEFAULT_CHUNKER
+from backend.chunking.models import Chunk
 from backend.knowledge.models import (
     Document,
     DocumentSource,
@@ -147,6 +149,14 @@ def _process_item(db: Session, job: IngestionJob, item: IngestionJobItem) -> Non
         db.flush()
         document.current_version_id = version.id
 
+        item.status = "cleaning"
+        db.commit()
+
+        # 分块（PRD 7：清洗只作用于分块文本，不修改原始文件）
+        item.status = "chunking"
+        db.commit()
+        _create_chunks(db, document, version, parsed.to_dict())
+
         snapshot_path = None
         if item.mode == "managed" and item.source_type == "file":
             snapshot_path = _copy_managed(
@@ -190,6 +200,31 @@ def _load_source(item: IngestionJobItem) -> tuple[bytes, str]:
     raise ValueError(f"unsupported source type: {item.source_type}")
 
 
+def _create_chunks(
+    db: Session, document: Document, version: DocumentVersion, parsed: dict
+) -> None:
+    for data in DEFAULT_CHUNKER.chunk(parsed):
+        db.add(
+            Chunk(
+                document_id=document.id,
+                document_version_id=version.id,
+                knowledge_base_id=document.knowledge_base_id,
+                chunk_index=data.chunk_index,
+                content=data.content,
+                title_path=data.title_path or None,
+                page_start=data.page_start,
+                page_end=data.page_end,
+                source_offset=data.source_offset,
+                token_count=data.token_count,
+                content_hash=data.content_hash
+                or hashlib.sha256(data.content.encode("utf-8")).hexdigest(),
+                parent_chunk_id=None,  # 父子分块（PRD 7.6）后续接入
+                metadata_={"strategy": DEFAULT_CHUNKER.name},
+            )
+        )
+    db.commit()
+
+
 def _copy_managed(db: Session, kb_id: int, src: str) -> str:
     kb = db.get(KnowledgeBase, kb_id)
     root = Path(kb.storage_path) if kb and kb.storage_path else managed_root() / f"kb_{kb_id}"
@@ -205,5 +240,8 @@ def _refresh_kb_counts(db: Session, kb_id: int) -> None:
         return
     kb.document_count = db.scalar(
         select(func.count(Document.id)).where(Document.knowledge_base_id == kb_id)
+    )
+    kb.chunk_count = db.scalar(
+        select(func.count(Chunk.id)).where(Chunk.knowledge_base_id == kb_id)
     )
     db.commit()

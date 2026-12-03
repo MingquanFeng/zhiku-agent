@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import ingestion
+from backend.chunking import models as cm
 from backend.knowledge import models as km
 from backend.knowledge import service as kb_service
 from backend.parsers import SUPPORTED_EXTENSIONS
@@ -215,3 +216,46 @@ def get_outline(document_id: int, db: Session = Depends(get_db)) -> list[Outline
         for b in blocks
         if b.get("type") == "heading"
     ]
+
+
+class ChunkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    document_id: int
+    document_version_id: int
+    knowledge_base_id: int
+    parent_chunk_id: int | None
+    chunk_index: int
+    content: str
+    title_path: list | None
+    page_start: int | None
+    page_end: int | None
+    token_count: int | None
+    content_hash: str | None
+    metadata: dict | None = Field(
+        None, alias="metadata_", serialization_alias="metadata"
+    )
+    embedding_version: str | None
+
+
+@router.get("/documents/{document_id}/chunks", response_model=list[ChunkOut])
+def list_chunks(document_id: int, db: Session = Depends(get_db)) -> list[cm.Chunk]:
+    doc = db.get(km.Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return list(
+        db.scalars(
+            select(cm.Chunk)
+            .where(cm.Chunk.document_id == document_id)
+            .order_by(cm.Chunk.chunk_index)
+        )
+    )
+
+
+@router.get("/chunks/{chunk_id}", response_model=ChunkOut)
+def get_chunk(chunk_id: int, db: Session = Depends(get_db)) -> cm.Chunk:
+    chunk = db.get(cm.Chunk, chunk_id)
+    if chunk is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
+    return chunk
