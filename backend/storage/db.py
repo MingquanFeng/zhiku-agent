@@ -26,3 +26,8 @@ def get_db() -> Iterator[Session]:
         yield db
     finally:
         db.close()
+
+
+def get_session_factory():
+    """FastAPI 依赖：后台任务用的会话工厂（请求会话关闭后仍可开新会话）。"""
+    return SessionLocal

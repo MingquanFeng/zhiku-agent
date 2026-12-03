@@ -113,6 +113,7 @@ class DocumentVersion(Base):
     parser_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
     parse_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     parse_warnings: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    parsed_content: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     file_size: Mapped[int | None] = mapped_column(nullable=True)
     file_mtime: Mapped[datetime | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
@@ -169,8 +170,11 @@ class IngestionJobItem(Base):
     job_id: Mapped[int] = mapped_column(
         ForeignKey("ingestion_jobs.id", ondelete="CASCADE"), nullable=False
     )
+    source_type: Mapped[str] = mapped_column(String(20), nullable=False, default="file")
     source_uri: Mapped[str] = mapped_column(String(2048), nullable=False)
     file_name: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    mode: Mapped[str] = mapped_column(String(20), nullable=False, default="reference")
+    content: Mapped[str | None] = mapped_column(Text, nullable=True)  # paste 类型暂存
     content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
