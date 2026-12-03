@@ -1,0 +1,28 @@
+"""数据存储基座（M-19）。
+
+SQLite 保存业务数据及向量关联标识（PRD 28.1），
+向量数据由独立的本地向量存储组件管理。
+"""
+
+from collections.abc import Iterator
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+
+DATABASE_URL = "sqlite:///zhiku.db"
+
+engine = create_engine(DATABASE_URL, echo=False)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+class Base(DeclarativeBase):
+    """业务模块 ORM 基类。"""
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI 依赖：请求级数据库会话。"""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()

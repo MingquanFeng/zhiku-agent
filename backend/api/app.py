@@ -1,0 +1,20 @@
+"""API 入口：FastAPI 应用装配（M-19）。
+
+架构约束（PRD 29.2）：
+- UI 不直接访问向量数据库，所有访问经由本层与业务模块。
+- 本地服务默认不对外网开放。
+"""
+
+from fastapi import FastAPI
+
+app = FastAPI(
+    title="zhiku-agent API",
+    version="0.1.0",
+    description="个人知识库 Agent 本地服务",
+)
+
+
+@app.get("/api/v1/health")
+async def health() -> dict[str, str]:
+    """系统健康检查（M-14）。"""
+    return {"status": "ok"}
