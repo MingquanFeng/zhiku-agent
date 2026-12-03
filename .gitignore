@@ -24,3 +24,6 @@ frontend/src-tauri/target/
 # 运行产物
 logs/
 data/
+
+# 会话内部文件
+.qoder-input-images/
