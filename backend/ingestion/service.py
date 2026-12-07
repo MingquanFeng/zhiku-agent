@@ -175,6 +175,9 @@ def _process_item(db: Session, job: IngestionJob, item: IngestionJobItem) -> Non
         item.status = "completed"
         item.document_id = document.id
         item.content_hash = content_hash
+        kb = db.get(KnowledgeBase, job.knowledge_base_id)
+        if kb is not None and kb.index_status == "indexed":
+            kb.index_status = "stale"  # 新增片段后标记现有索引过期
         db.commit()
     except Exception as exc:  # noqa: BLE001 单文件失败不影响整批（PRD 5.5）
         db.rollback()

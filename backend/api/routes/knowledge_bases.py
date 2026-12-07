@@ -10,12 +10,12 @@ GET    /api/v1/knowledge-bases/{id}/stats 统计
 
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from backend import knowledge
-from backend.storage.db import get_db
+from backend import indexing, knowledge
+from backend.storage.db import get_db, get_session_factory
 
 router = APIRouter(prefix="/api/v1/knowledge-bases", tags=["knowledge-bases"])
 
@@ -117,3 +117,57 @@ def delete_kb(kb_id: int, db: Session = Depends(get_db)) -> None:
 def get_kb_stats(kb_id: int, db: Session = Depends(get_db)) -> dict:
     kb = _get_or_404(db, kb_id)
     return knowledge.service.get_kb_stats(db, kb)
+
+
+class IndexVersionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    knowledge_base_id: int
+    version: int
+    embedding_model: str
+    embedding_dim: int
+    status: str
+    chunk_count: int
+    error: str | None
+    created_at: datetime
+    activated_at: datetime | None
+
+
+class ReindexAccepted(BaseModel):
+    """重建索引受理结果：异步执行，完成后 kb.index_status 更新为 indexed。"""
+
+    index_version_id: int
+
+
+@router.post("/{kb_id}/reindex", response_model=ReindexAccepted, status_code=202)
+def reindex_kb(
+    kb_id: int,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    factory=Depends(get_session_factory),
+) -> ReindexAccepted:
+    """重建知识库索引（M-05，PRD 27.2）：异步后台执行。"""
+    _get_or_404(db, kb_id)
+    try:
+        index = indexing.service.create_index_job(db, kb_id)
+    except indexing.IndexInProgressError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    background.add_task(indexing.service.run_index_job, index.id, factory)
+    return ReindexAccepted(index_version_id=index.id)
+
+
+@router.get("/{kb_id}/index-versions", response_model=list[IndexVersionOut])
+def list_index_versions(
+    kb_id: int, db: Session = Depends(get_db)
+) -> list[indexing.models.IndexVersion]:
+    _get_or_404(db, kb_id)
+    from sqlalchemy import select
+
+    return list(
+        db.scalars(
+            select(indexing.models.IndexVersion)
+            .where(indexing.models.IndexVersion.knowledge_base_id == kb_id)
+            .order_by(indexing.models.IndexVersion.version.desc())
+        )
+    )

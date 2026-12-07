@@ -18,6 +18,7 @@ if config.config_file_name is not None:
 # for 'autogenerate' support
 from backend.storage.db import Base  # noqa: E402
 import backend.chunking.models  # noqa: E402, F401  注册 ORM 模型
+import backend.indexing.models  # noqa: E402, F401  注册 ORM 模型
 import backend.knowledge.models  # noqa: E402, F401  注册 ORM 模型
 
 target_metadata = Base.metadata
