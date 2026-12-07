@@ -15,12 +15,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend import ingestion
-from backend.chunking import models as cm
+from backend.core.db import get_db, get_session_factory
+from backend.knowledge import ingestion
 from backend.knowledge import models as km
 from backend.knowledge import service as kb_service
-from backend.parsers import SUPPORTED_EXTENSIONS
-from backend.storage.db import get_db, get_session_factory
+from backend.knowledge.parsers import SUPPORTED_EXTENSIONS
 
 router = APIRouter(prefix="/api/v1", tags=["documents"])
 
@@ -140,11 +139,11 @@ def import_documents(
             "no importable files found (supported: md/txt/pdf)",
         )
 
-    job = ingestion.service.create_job(
+    job = ingestion.create_job(
         db, payload.knowledge_base_id, file_items,
         [t.model_dump() for t in payload.texts],
     )
-    background.add_task(ingestion.service.process_job, job.id, factory)
+    background.add_task(ingestion.process_job, job.id, factory)
     return ImportAccepted(job_id=job.id, item_count=len(job.items))
 
 
@@ -240,22 +239,22 @@ class ChunkOut(BaseModel):
 
 
 @router.get("/documents/{document_id}/chunks", response_model=list[ChunkOut])
-def list_chunks(document_id: int, db: Session = Depends(get_db)) -> list[cm.Chunk]:
+def list_chunks(document_id: int, db: Session = Depends(get_db)) -> list[km.Chunk]:
     doc = db.get(km.Document, document_id)
     if doc is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
     return list(
         db.scalars(
-            select(cm.Chunk)
-            .where(cm.Chunk.document_id == document_id)
-            .order_by(cm.Chunk.chunk_index)
+            select(km.Chunk)
+            .where(km.Chunk.document_id == document_id)
+            .order_by(km.Chunk.chunk_index)
         )
     )
 
 
 @router.get("/chunks/{chunk_id}", response_model=ChunkOut)
-def get_chunk(chunk_id: int, db: Session = Depends(get_db)) -> cm.Chunk:
-    chunk = db.get(cm.Chunk, chunk_id)
+def get_chunk(chunk_id: int, db: Session = Depends(get_db)) -> km.Chunk:
+    chunk = db.get(km.Chunk, chunk_id)
     if chunk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
     return chunk

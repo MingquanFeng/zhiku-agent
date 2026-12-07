@@ -9,6 +9,11 @@ __pycache__/
 *.db
 *.sqlite*
 
+# 本地环境变量与凭据
+.env
+.env.*
+!.env.example
+
 # Node / 前端
 node_modules/
 frontend/dist/

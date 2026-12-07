@@ -14,8 +14,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from backend import indexing, knowledge
-from backend.storage.db import get_db, get_session_factory
+from backend.knowledge import indexing, models, service
+from backend.core.db import get_db, get_session_factory
 
 router = APIRouter(prefix="/api/v1/knowledge-bases", tags=["knowledge-bases"])
 
@@ -67,7 +67,7 @@ class KnowledgeBaseStats(BaseModel):
 
 
 def _get_or_404(db: Session, kb_id: int):
-    kb = knowledge.service.get_kb(db, kb_id)
+    kb = service.get_kb(db, kb_id)
     if kb is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "knowledge base not found")
     return kb
@@ -78,8 +78,8 @@ def _get_or_404(db: Session, kb_id: int):
 )
 def create_kb(
     payload: KnowledgeBaseCreate, db: Session = Depends(get_db)
-) -> knowledge.models.KnowledgeBase:
-    return knowledge.service.create_kb(db, **payload.model_dump())
+) -> models.KnowledgeBase:
+    return service.create_kb(db, **payload.model_dump())
 
 
 @router.get("", response_model=list[KnowledgeBaseOut])
@@ -87,36 +87,36 @@ def list_kbs(
     keyword: str | None = None,
     include_archived: bool = False,
     db: Session = Depends(get_db),
-) -> list[knowledge.models.KnowledgeBase]:
-    return knowledge.service.list_kbs(
+) -> list[models.KnowledgeBase]:
+    return service.list_kbs(
         db, include_archived=include_archived, keyword=keyword
     )
 
 
 @router.get("/{kb_id}", response_model=KnowledgeBaseOut)
-def get_kb(kb_id: int, db: Session = Depends(get_db)) -> knowledge.models.KnowledgeBase:
+def get_kb(kb_id: int, db: Session = Depends(get_db)) -> models.KnowledgeBase:
     return _get_or_404(db, kb_id)
 
 
 @router.patch("/{kb_id}", response_model=KnowledgeBaseOut)
 def update_kb(
     kb_id: int, payload: KnowledgeBaseUpdate, db: Session = Depends(get_db)
-) -> knowledge.models.KnowledgeBase:
+) -> models.KnowledgeBase:
     kb = _get_or_404(db, kb_id)
     fields = payload.model_dump(exclude_unset=True)
-    return knowledge.service.update_kb(db, kb, fields)
+    return service.update_kb(db, kb, fields)
 
 
 @router.delete("/{kb_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_kb(kb_id: int, db: Session = Depends(get_db)) -> None:
     kb = _get_or_404(db, kb_id)
-    knowledge.service.delete_kb(db, kb)
+    service.delete_kb(db, kb)
 
 
 @router.get("/{kb_id}/stats", response_model=KnowledgeBaseStats)
 def get_kb_stats(kb_id: int, db: Session = Depends(get_db)) -> dict:
     kb = _get_or_404(db, kb_id)
-    return knowledge.service.get_kb_stats(db, kb)
+    return service.get_kb_stats(db, kb)
 
 
 class IndexVersionOut(BaseModel):
@@ -150,24 +150,24 @@ def reindex_kb(
     """重建知识库索引（M-05，PRD 27.2）：异步后台执行。"""
     _get_or_404(db, kb_id)
     try:
-        index = indexing.service.create_index_job(db, kb_id)
+        index = indexing.create_index_job(db, kb_id)
     except indexing.IndexInProgressError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
-    background.add_task(indexing.service.run_index_job, index.id, factory)
+    background.add_task(indexing.run_index_job, index.id, factory)
     return ReindexAccepted(index_version_id=index.id)
 
 
 @router.get("/{kb_id}/index-versions", response_model=list[IndexVersionOut])
 def list_index_versions(
     kb_id: int, db: Session = Depends(get_db)
-) -> list[indexing.models.IndexVersion]:
+) -> list[models.IndexVersion]:
     _get_or_404(db, kb_id)
     from sqlalchemy import select
 
     return list(
         db.scalars(
-            select(indexing.models.IndexVersion)
-            .where(indexing.models.IndexVersion.knowledge_base_id == kb_id)
-            .order_by(indexing.models.IndexVersion.version.desc())
+            select(models.IndexVersion)
+            .where(models.IndexVersion.knowledge_base_id == kb_id)
+            .order_by(models.IndexVersion.version.desc())
         )
     )

@@ -3,8 +3,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.chunking.models import Chunk
-from backend.knowledge.models import Document, KnowledgeBase
+from backend.knowledge.models import Chunk, Document, KnowledgeBase
 
 
 def create_kb(db: Session, **fields) -> KnowledgeBase:
@@ -43,8 +42,8 @@ def update_kb(db: Session, kb: KnowledgeBase, fields: dict) -> KnowledgeBase:
 
 
 def delete_kb(db: Session, kb: KnowledgeBase) -> None:
-    """删除知识库记录及其索引数据（ORM 级联 + 向量虚表清理），不动用户原始文件（PRD 4.3）。"""
-    from backend.indexing.service import cleanup_kb_indexes
+    """删除知识库记录及其索引数据（ORM 级联 + 向量/全文虚表清理），不动用户原始文件（PRD 4.3）。"""
+    from backend.knowledge.indexing import cleanup_kb_indexes
 
     cleanup_kb_indexes(db, kb.id)
     db.delete(kb)

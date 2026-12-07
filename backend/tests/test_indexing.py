@@ -5,18 +5,16 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.chunking.models import Chunk
-from backend.embedding import EmbeddingProvider, EmbeddingResult, HashEmbedding
-from backend.indexing.models import EmbeddingRecord, IndexVersion
-from backend.indexing.service import (
+from backend.core.db import Base
+from backend.knowledge.embedding import EmbeddingProvider, EmbeddingResult, HashEmbedding
+from backend.knowledge.indexing import (
     IndexInProgressError,
     build_index,
     create_index_job,
     get_active_index,
 )
-from backend.indexing.sqlite_vec_store import SqliteVecStore
-from backend.knowledge.models import KnowledgeBase
-from backend.storage.db import Base
+from backend.knowledge.models import Chunk, EmbeddingRecord, IndexVersion, KnowledgeBase
+from backend.knowledge.stores import SqliteFtsStore, SqliteVecStore
 
 
 @pytest.fixture()
@@ -100,6 +98,12 @@ def test_build_index_lifecycle(db_session):
     assert len(records) == 3
     chunk = db.get(Chunk, 1)
     assert chunk.embedding_version == f"hash-embedding@v{index.version}"
+
+    # 全文索引同步建立并可检索
+    assert index.fts_table is not None
+    fts = SqliteFtsStore(engine)
+    assert fts.count(index.fts_table) == 3
+    assert len(fts.search(index.fts_table, "检索增强生成", limit=3)) == 3
 
 
 def test_reindex_creates_new_version(db_session):

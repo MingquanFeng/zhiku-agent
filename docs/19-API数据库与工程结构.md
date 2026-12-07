@@ -166,35 +166,18 @@ SQLite 保存业务数据及向量关联标识。
 
 # 29. 项目代码结构
 
-建议采用模块化单体架构。
+建议采用模块化单体架构，按需新增模块文件（不提前创建空壳目录）：
 
 | 目录 | 职责 | 所属模块 |
 |---|---|---|
-| backend/agent/ | Knowledge Agent 核心 | M-07 |
-| backend/agent/planning/ | 研究任务规划 | M-08 |
-| backend/agent/middleware/ | Agent 中间件 | M-07 |
-| backend/agent/context/ | 上下文工程 | M-10 |
-| backend/agent/memory/ | 记忆管理 | M-13 |
-| backend/knowledge/ | 知识库业务 | M-01 |
-| backend/ingestion/ | 知识采集 | M-02 |
-| backend/parsers/ | 文档解析 | M-03 |
-| backend/chunking/ | 文档分块 | M-04 |
-| backend/embedding/ | 向量模型 | M-05 |
-| backend/indexing/ | 索引管理 | M-05 |
-| backend/retrieval/ | 知识检索 | M-06 |
-| backend/reranking/ | 重排序 | M-06 |
-| backend/citations/ | 引用管理 | M-09 |
-| backend/notes/ | 知识笔记 | M-11 |
-| backend/graph/ | 知识关联 | M-11 |
-| backend/learning/ | 学习辅助 | M-12 |
-| backend/tools/ | Agent 工具 | M-07 |
-| backend/runtime/ | 任务运行时 | M-07 |
-| backend/security/ | 权限及安全 | M-15 |
-| backend/storage/ | 数据存储 | M-19 |
-| backend/api/ | API 接口 | M-19 |
-| backend/observability/ | 可观测性 | M-16 |
-| backend/evaluation/ | 评估系统 | M-17 |
-| backend/tests/ | 测试 | M-17 |
+| backend/api/ | API 入口与 REST/SSE 路由 | M-19 |
+| backend/core/ | 统一配置（`config.py`）、存储与迁移（`db.py`、`migrations/`）；后续落位统一 LLM 网关/路由（`llm.py`）、安全权限与可观测性 | M-15、M-16、M-19 |
+| backend/knowledge/ | 核心知识库业务与 RAG 全链路（采集、解析、分块、向量、索引、检索、重排序、引用与维护） | M-01～06、M-09、M-14 |
+| backend/agent/ | Knowledge Agent 核心；落地时按 `prompts/`、`tools.py`、`runtime.py`、`context.py`、`memory.py` 扁平组织 | M-07、M-08、M-10、M-13 |
+| backend/notes/ | （按需建设）知识笔记、标签与知识图谱，独立于核心 RAG | M-11 |
+| backend/learning/ | （按需建设）学习计划与复习辅助，独立于核心 RAG | M-12 |
+| backend/evaluation/ | 评估系统（检索、回答与 Agent 回归评测） | M-17 |
+| backend/tests/ | 自动化测试 | M-17 |
 | frontend/src/views/ | 页面 | M-18 |
 | frontend/src/components/ | 组件 | M-18 |
 | frontend/src/stores/ | 状态管理 | M-18 |
@@ -207,6 +190,7 @@ SQLite 保存业务数据及向量关联标识。
 
 建议定义：
 
+- LLMClient（统一模型网关与成本路由）。
 - DocumentParser。
 - DocumentChunker。
 - EmbeddingProvider。

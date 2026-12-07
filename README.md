@@ -12,22 +12,12 @@ zhiku-agent/
 ├── docs/            # PRD 模块文档（00-19）
 ├── backend/         # Python 模块化单体（FastAPI + SQLAlchemy + SQLite）
 │   ├── api/         # REST/SSE 接口（M-19）
-│   ├── agent/       # Agent 核心/规划/中间件/上下文/记忆（M-07/08/10/13）
-│   ├── knowledge/   # 知识库业务（M-01）
-│   ├── ingestion/   # 采集（M-02）
-│   ├── parsers/     # 解析（M-03）
-│   ├── chunking/    # 分块（M-04）
-│   ├── embedding/   # 向量（M-05）
-│   ├── indexing/    # 索引（M-05）
-│   ├── retrieval/   # 检索（M-06）
-│   ├── reranking/   # 重排序（M-06）
-│   ├── citations/   # 引用（M-09）
-│   ├── notes/ graph/ learning/    # M-11/M-12
-│   ├── tools/ runtime/            # M-07
-│   ├── security/    # 安全权限（M-15）
-│   ├── storage/     # 存储基座（M-19）
-│   ├── observability/ evaluation/ # M-16/M-17
+│   ├── core/        # 统一配置、存储迁移、LLM 网关、安全与可观测（M-15/M-16/M-19）
+│   ├── knowledge/   # 知识库核心业务与 RAG 全链路（M-01～06/09/14）
+│   ├── agent/       # Agent 核心（后续按 prompts/tools/runtime/context/memory 组织，M-07/08/10/13）
+│   ├── evaluation/  # 评估系统（M-17）
 │   └── tests/       # 测试（M-17）
+│                    # M-11 笔记图谱、M-12 学习辅助落地时按需建同级包（notes/、learning/）
 └── frontend/        # Tauri 2 + Vue 3 + Pinia + Vue Router 桌面客户端（M-18）
     ├── src/views/ components/ stores/ services/ types/
     └── src-tauri/

@@ -1,3 +1,1 @@
-"""zhiku-agent 知识库业务（M-01）。"""
-
-from backend.knowledge import models, service  # noqa: F401
+"""zhiku-agent 知识管理与 RAG 全链路模块（M-01～M-06）。"""

@@ -7,7 +7,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from backend.api.app import app
-from backend.storage.db import Base, get_db, get_session_factory
+from backend.core.db import Base, get_db, get_session_factory
 
 
 @pytest.fixture()

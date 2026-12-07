@@ -1,10 +1,10 @@
 """分块模块测试（M-04）。"""
 
-from backend.chunking import ChunkParams, HeadingChunker
+from backend.knowledge.chunking import ChunkParams, HeadingChunker
 
 
 def _parse_markdown(content: str) -> dict:
-    from backend.parsers.markdown import MarkdownParser
+    from backend.knowledge.parsers import MarkdownParser
 
     return MarkdownParser().parse(content.encode("utf-8"), "doc.md").to_dict()
 
@@ -65,7 +65,7 @@ def test_flat_text_no_headings():
 
 
 def test_cleaning_preserves_meaning():
-    from backend.chunking.cleaning import clean_text
+    from backend.knowledge.chunking import clean_text
 
     text = "多余  空白\u3000　与\xa0不换行空格。\n\n\n\n第二段。"
     result = clean_text(text)

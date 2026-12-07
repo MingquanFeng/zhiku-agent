@@ -1,6 +1,8 @@
-"""知识库业务模型（M-01，PRD 第 4 章）。
+"""知识库与 RAG 业务模型（M-01～M-06，PRD 第 4～9 章 / 28.1）。
 
-表：knowledge_bases、settings。
+表：knowledge_bases、settings、documents、document_versions、document_sources、
+    ingestion_jobs、ingestion_job_items、chunks、index_versions、
+    embedding_records、retrieval_records。
 """
 
 from datetime import UTC, datetime
@@ -8,7 +10,7 @@ from datetime import UTC, datetime
 from sqlalchemy import JSON, ForeignKey, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from backend.storage.db import Base
+from backend.core.db import Base
 
 
 def utcnow() -> datetime:
@@ -187,3 +189,112 @@ class IngestionJobItem(Base):
     )
 
     job: Mapped[IngestionJob] = relationship(back_populates="items")
+
+
+# --- 以下模型属于 M-04/M-05/M-06（分块、索引、检索） ---
+
+
+class Chunk(Base):
+    """知识片段（M-04，PRD 7.5）。parent_chunk_id 支撑父子分块（PRD 7.6）。"""
+
+    __tablename__ = "chunks"
+    __table_args__ = (
+        UniqueConstraint("document_version_id", "chunk_index", name="uq_chunk_index"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    document_id: Mapped[int] = mapped_column(
+        ForeignKey("documents.id", ondelete="CASCADE"), nullable=False
+    )
+    document_version_id: Mapped[int] = mapped_column(
+        ForeignKey("document_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    knowledge_base_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False
+    )
+    parent_chunk_id: Mapped[int | None] = mapped_column(
+        ForeignKey("chunks.id", ondelete="CASCADE"), nullable=True
+    )
+    chunk_index: Mapped[int] = mapped_column(nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    title_path: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    page_start: Mapped[int | None] = mapped_column(nullable=True)
+    page_end: Mapped[int | None] = mapped_column(nullable=True)
+    source_offset: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    token_count: Mapped[int | None] = mapped_column(nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    metadata_: Mapped[dict | None] = mapped_column("metadata", JSON, nullable=True)
+    embedding_version: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+
+    document: Mapped[Document] = relationship()
+
+
+class IndexVersion(Base):
+    """索引版本（M-05，PRD 8.4：切换 Embedding 模型应建立新索引版本）。
+
+    status: building / active / stale / failed / retired
+    """
+
+    __tablename__ = "index_versions"
+    __table_args__ = (
+        UniqueConstraint("knowledge_base_id", "version", name="uq_index_version"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    knowledge_base_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(200), nullable=False)
+    embedding_dim: Mapped[int] = mapped_column(nullable=False)
+    vector_table: Mapped[str] = mapped_column(String(200), nullable=False)
+    fts_table: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="building")
+    error: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    chunk_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    config: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+    activated_at: Mapped[datetime | None] = mapped_column(nullable=True)
+
+
+class EmbeddingRecord(Base):
+    """向量关联记录（M-05，PRD 28.1：SQLite 保存业务数据及向量关联标识）。"""
+
+    __tablename__ = "embedding_records"
+    __table_args__ = (
+        UniqueConstraint("chunk_id", "index_version_id", name="uq_embedding_record"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    chunk_id: Mapped[int] = mapped_column(
+        ForeignKey("chunks.id", ondelete="CASCADE"), nullable=False
+    )
+    index_version_id: Mapped[int] = mapped_column(
+        ForeignKey("index_versions.id", ondelete="CASCADE"), nullable=False
+    )
+    embedding_model: Mapped[str] = mapped_column(String(200), nullable=False)
+    dim: Mapped[int] = mapped_column(nullable=False)
+    vec_rowid: Mapped[int] = mapped_column(nullable=False)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+
+
+class RetrievalRecord(Base):
+    """检索记录（M-06，PRD 28.1：retrieval_records）。"""
+
+    __tablename__ = "retrieval_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    knowledge_base_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    query_terms: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    method: Mapped[str] = mapped_column(String(20), nullable=False, default="hybrid")
+    filters: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    top_k: Mapped[int] = mapped_column(nullable=False, default=10)
+    reranked: Mapped[bool] = mapped_column(default=False, nullable=False)
+    rerank_degraded: Mapped[bool] = mapped_column(default=False, nullable=False)
+    degrade_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    result_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    results_snapshot: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    latency_ms: Mapped[float | None] = mapped_column(nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
