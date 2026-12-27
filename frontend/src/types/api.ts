@@ -154,6 +154,40 @@ export interface NoteCreate {
   source_citation_ids?: number[];
 }
 
+export interface HealthIssue {
+  code: string;
+  severity: string;
+  message: string;
+  document_id?: number;
+  chunk_id?: number;
+}
+
+export interface KbHealthReport {
+  knowledge_base_id: number;
+  index_status: string;
+  document_count: number;
+  chunk_count: number;
+  healthy: boolean;
+  issues: HealthIssue[];
+}
+
+export interface DocumentVersionItem {
+  id: number;
+  document_id: number;
+  version: number;
+  parser_name: string | null;
+  parse_status: string;
+  is_current: boolean;
+  created_at: string;
+}
+
+export interface RelatedDocumentItem {
+  document_id: number;
+  title: string;
+  file_type: string | null;
+  score: number;
+}
+
 export interface CitationDetail {
   id: number;
   run_id: number;

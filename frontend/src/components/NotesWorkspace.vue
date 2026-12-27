@@ -7,6 +7,9 @@ const app = useAppStore();
 const creating = ref(false);
 const title = ref("");
 const content = ref("");
+const tagsInput = ref("");
+const filterOrigin = ref("");
+const filterTag = ref("");
 const saveErr = ref<string | null>(null);
 
 const ORIGIN_LABELS: Record<NoteOriginType, string> = {
@@ -21,17 +24,27 @@ onMounted(() => {
   }
 });
 
+async function applyFilters() {
+  await app.fetchNotes(filterOrigin.value || null, filterTag.value.trim() || null);
+}
+
 async function submitNewNote() {
   if (!title.value.trim() || !content.value.trim()) return;
   saveErr.value = null;
+  const tags = tagsInput.value
+    .split(/[,，]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   try {
     await app.createNote({
       title: title.value.trim(),
       content: content.value.trim(),
       origin_type: "user_note",
+      tags,
     });
     title.value = "";
     content.value = "";
+    tagsInput.value = "";
     creating.value = false;
   } catch (err) {
     saveErr.value = err instanceof Error ? err.message : "保存笔记失败";
@@ -65,11 +78,37 @@ async function submitNewNote() {
           <label for="note-content">Markdown 正文</label>
           <textarea id="note-content" v-model="content" rows="5" required placeholder="记录核心知识点..." />
         </div>
+        <div class="field">
+          <label for="note-tags">标签（逗号分隔，可选）</label>
+          <input id="note-tags" v-model="tagsInput" type="text" placeholder="例如：agent, langgraph" />
+        </div>
         <p v-if="saveErr" class="err-text">{{ saveErr }}</p>
         <div class="form-actions">
           <button type="submit" class="primary-btn">保存笔记</button>
         </div>
       </form>
+
+      <div class="filter-bar">
+        <div class="filter-field">
+          <label for="filter-origin">来源类型</label>
+          <select id="filter-origin" v-model="filterOrigin" @change="applyFilters">
+            <option value="">全部来源</option>
+            <option value="user_note">用户笔记</option>
+            <option value="agent_summary">问答/文档摘要</option>
+            <option value="agent_research">研究报告</option>
+          </select>
+        </div>
+        <div class="filter-field">
+          <label for="filter-tag">按标签筛选</label>
+          <input
+            id="filter-tag"
+            v-model="filterTag"
+            type="text"
+            placeholder="输入标签后回车"
+            @keyup.enter="applyFilters"
+          />
+        </div>
+      </div>
 
       <div v-if="app.notes.length > 0" class="notes-list">
         <article v-for="note in app.notes" :key="note.id" class="card note-card">
@@ -83,6 +122,9 @@ async function submitNewNote() {
             <button type="button" class="danger-btn" @click="app.deleteNote(note.id)">
               删除
             </button>
+          </div>
+          <div v-if="note.tags?.length" class="tag-row">
+            <span v-for="t in note.tags" :key="t" class="tag-chip">#{{ t }}</span>
           </div>
           <div class="note-content">{{ note.content }}</div>
         </article>
@@ -240,6 +282,48 @@ async function submitNewNote() {
   margin: 0;
   padding: var(--sp-8) 0;
   text-align: center;
+  color: var(--text-muted);
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-4);
+  align-items: flex-end;
+}
+
+.filter-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.filter-field label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.filter-field select,
+.filter-field input {
+  height: 32px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.tag-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.tag-chip {
+  font-size: 12px;
+  padding: 2px var(--sp-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
 </style>

@@ -8,14 +8,17 @@ import type {
   CitationDetail,
   DocumentDetail,
   DocumentItem,
+  DocumentVersionItem,
   Health,
   ImportAccepted,
   ImportRequest,
   IngestionJob,
+  KbHealthReport,
   KnowledgeBase,
   KnowledgeBaseCreate,
   NoteCreate,
   NoteItem,
+  RelatedDocumentItem,
   RunEvent,
   RunResult,
 } from "../types/api";
@@ -56,11 +59,24 @@ export const api = {
     request<{ index_version_id: number }>(`/api/v1/knowledge-bases/${kbId}/reindex`, {
       method: "POST",
     }),
+  healthCheckKnowledgeBase: (kbId: number) =>
+    request<KbHealthReport>(`/api/v1/knowledge-bases/${kbId}/health-check`),
 
   listDocuments: (kbId: number) =>
     request<DocumentItem[]>(`/api/v1/documents?knowledge_base_id=${kbId}`),
   getDocument: (docId: number) => request<DocumentDetail>(`/api/v1/documents/${docId}`),
   listChunks: (docId: number) => request<ChunkItem[]>(`/api/v1/documents/${docId}/chunks`),
+  listDocumentVersions: (docId: number) =>
+    request<DocumentVersionItem[]>(`/api/v1/documents/${docId}/versions`),
+  refreshDocument: (docId: number) =>
+    request<{ changed: boolean; reason: string; version: number }>(
+      `/api/v1/documents/${docId}/refresh`,
+      { method: "POST" },
+    ),
+  getRelatedDocuments: (docId: number) =>
+    request<RelatedDocumentItem[]>(`/api/v1/documents/${docId}/related`),
+  summarizeDocument: (docId: number) =>
+    request<NoteItem>(`/api/v1/documents/${docId}/summarize`, { method: "POST" }),
 
   importDocuments: (payload: ImportRequest) =>
     request<ImportAccepted>("/api/v1/documents/import", {
@@ -111,10 +127,14 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  listNotes: (kbId?: number | null) =>
-    request<NoteItem[]>(
-      kbId != null ? `/api/v1/notes?knowledge_base_id=${kbId}` : "/api/v1/notes",
-    ),
+  listNotes: (kbId?: number | null, originType?: string | null, tag?: string | null) => {
+    const params = new URLSearchParams();
+    if (kbId != null) params.set("knowledge_base_id", String(kbId));
+    if (originType) params.set("origin_type", originType);
+    if (tag) params.set("tag", tag);
+    const qs = params.toString();
+    return request<NoteItem[]>(qs ? `/api/v1/notes?${qs}` : "/api/v1/notes");
+  },
   createNote: (payload: NoteCreate) =>
     request<NoteItem>("/api/v1/notes", {
       method: "POST",

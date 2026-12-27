@@ -8,10 +8,13 @@ import type {
   CitationDetail,
   DocumentDetail,
   DocumentItem,
+  DocumentVersionItem,
   IngestionJob,
+  KbHealthReport,
   KnowledgeBase,
   NoteCreate,
   NoteItem,
+  RelatedDocumentItem,
   RunEvent,
   RunResult,
 } from "../types/api";
@@ -42,6 +45,9 @@ export const useAppStore = defineStore("app", {
     documents: [] as DocumentItem[],
     selectedDoc: null as DocumentDetail | null,
     selectedDocChunks: [] as ChunkItem[],
+    selectedDocVersions: [] as DocumentVersionItem[],
+    selectedDocRelated: [] as RelatedDocumentItem[],
+    healthReport: null as KbHealthReport | null,
 
     activeJob: null as IngestionJob | null,
     sessionId: null as number | null,
@@ -112,6 +118,9 @@ export const useAppStore = defineStore("app", {
       this.selectedKbId = kbId;
       this.selectedDoc = null;
       this.selectedDocChunks = [];
+      this.selectedDocVersions = [];
+      this.selectedDocRelated = [];
+      this.healthReport = null;
       await this.fetchDocuments(kbId);
     },
 
@@ -137,8 +146,36 @@ export const useAppStore = defineStore("app", {
     },
 
     async openDocument(docId: number) {
-      this.selectedDoc = await api.getDocument(docId);
-      this.selectedDocChunks = await api.listChunks(docId);
+      const [doc, chunks, versions, related] = await Promise.all([
+        api.getDocument(docId),
+        api.listChunks(docId),
+        api.listDocumentVersions(docId),
+        api.getRelatedDocuments(docId),
+      ]);
+      this.selectedDoc = doc;
+      this.selectedDocChunks = chunks;
+      this.selectedDocVersions = versions;
+      this.selectedDocRelated = related;
+    },
+
+    async runHealthCheck() {
+      if (this.selectedKbId === null) return;
+      this.healthReport = await api.healthCheckKnowledgeBase(this.selectedKbId);
+    },
+
+    async refreshSelectedDoc() {
+      if (!this.selectedDoc) return null;
+      const res = await api.refreshDocument(this.selectedDoc.id);
+      await this.openDocument(this.selectedDoc.id);
+      await this.fetchKnowledgeBases();
+      return res;
+    },
+
+    async summarizeSelectedDoc() {
+      if (!this.selectedDoc) return null;
+      const note = await api.summarizeDocument(this.selectedDoc.id);
+      await this.fetchNotes();
+      return note;
     },
 
     async importPathOrText(payload: {
@@ -272,8 +309,8 @@ export const useAppStore = defineStore("app", {
       return this.settings;
     },
 
-    async fetchNotes() {
-      this.notes = await api.listNotes(this.selectedKbId);
+    async fetchNotes(originType?: string | null, tag?: string | null) {
+      this.notes = await api.listNotes(this.selectedKbId, originType, tag);
     },
 
     async createNote(payload: NoteCreate) {

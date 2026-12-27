@@ -14,7 +14,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from backend.knowledge import indexing, models, service
+from backend.knowledge import indexing, maintenance, models, service
 from backend.core.db import get_db, get_session_factory
 
 router = APIRouter(prefix="/api/v1/knowledge-bases", tags=["knowledge-bases"])
@@ -171,3 +171,10 @@ def list_index_versions(
             .order_by(models.IndexVersion.version.desc())
         )
     )
+
+
+@router.get("/{kb_id}/health-check")
+def health_check_kb(kb_id: int, db: Session = Depends(get_db)) -> dict:
+    """知识库健康检查（M-14，PRD 20.6）：检查缺失文件、重复文档与索引完整性。"""
+    _get_or_404(db, kb_id)
+    return maintenance.check_kb_health(db, kb_id)

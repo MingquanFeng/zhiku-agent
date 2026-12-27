@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.core.db import get_db, get_session_factory
-from backend.knowledge import ingestion
+from backend.knowledge import ingestion, maintenance
 from backend.knowledge import models as km
 from backend.knowledge import service as kb_service
 from backend.knowledge.parsers import SUPPORTED_EXTENSIONS
@@ -258,3 +258,52 @@ def get_chunk(chunk_id: int, db: Session = Depends(get_db)) -> km.Chunk:
     if chunk is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "chunk not found")
     return chunk
+
+
+@router.get("/documents/{document_id}/versions")
+def list_document_versions(document_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    doc = db.get(km.Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return maintenance.list_document_versions(db, doc)
+
+
+@router.post("/documents/{document_id}/refresh")
+def refresh_document(document_id: int, db: Session = Depends(get_db)) -> dict:
+    doc = db.get(km.Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    try:
+        return maintenance.refresh_document(db, doc)
+    except FileNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@router.get("/documents/{document_id}/related")
+def get_related_documents(document_id: int, db: Session = Depends(get_db)) -> list[dict]:
+    doc = db.get(km.Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    return maintenance.find_related_documents(db, doc)
+
+
+@router.post("/documents/{document_id}/summarize", status_code=status.HTTP_201_CREATED)
+def summarize_document(document_id: int, db: Session = Depends(get_db)):
+    doc = db.get(km.Document, document_id)
+    if doc is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "document not found")
+    try:
+        note = maintenance.summarize_document(db, doc)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return {
+        "id": note.id,
+        "knowledge_base_id": note.knowledge_base_id,
+        "title": note.title,
+        "content": note.content,
+        "origin_type": note.origin_type,
+        "tags": note.tags,
+        "created_at": note.created_at,
+    }

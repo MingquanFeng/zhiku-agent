@@ -10,6 +10,25 @@ const textContent = ref("");
 const importing = ref(false);
 const importMsg = ref<string | null>(null);
 const importErr = ref<string | null>(null);
+const docActionMsg = ref<string | null>(null);
+
+async function handleRefreshDoc() {
+  docActionMsg.value = null;
+  const res = await app.refreshSelectedDoc();
+  if (res) {
+    docActionMsg.value = res.changed
+      ? `已更新至版本 v${res.version}（建议重建索引）`
+      : `源文件未变化（v${res.version}）`;
+  }
+}
+
+async function handleSummarizeDoc() {
+  docActionMsg.value = null;
+  const note = await app.summarizeSelectedDoc();
+  if (note) {
+    docActionMsg.value = `已生成摘要笔记「${note.title}」`;
+  }
+}
 
 async function submitImport() {
   importMsg.value = null;
@@ -50,17 +69,34 @@ async function submitImport() {
           <template v-else>请先在左侧选择或创建一个知识库</template>
         </p>
       </div>
-      <button
-        v-if="app.selectedKb"
-        type="button"
-        class="secondary-btn"
-        @click="app.reindexSelectedKb()"
-      >
-        重建索引
-      </button>
+      <div v-if="app.selectedKb" class="header-actions">
+        <button type="button" class="secondary-btn" @click="app.runHealthCheck()">
+          健康检查
+        </button>
+        <button type="button" class="secondary-btn" @click="app.reindexSelectedKb()">
+          重建索引
+        </button>
+      </div>
     </header>
 
     <div v-if="app.selectedKb" class="ws-body">
+      <article v-if="app.healthReport" class="card">
+        <div class="card-head">
+          <h2 class="card-title">
+            知识库健康报告（{{ app.healthReport.healthy ? "状态健康" : "发现待处理项" }}）
+          </h2>
+          <span class="meta-text tabular-nums">
+            {{ app.healthReport.document_count }} 篇文档 · {{ app.healthReport.chunk_count }} 片段
+          </span>
+        </div>
+        <ul v-if="app.healthReport.issues.length > 0" class="issue-list">
+          <li v-for="(iss, idx) in app.healthReport.issues" :key="idx" class="issue-item">
+            <span class="issue-code">[{{ iss.code }}]</span>
+            <span>{{ iss.message }}</span>
+          </li>
+        </ul>
+        <p v-else class="msg-ok">未发现缺失文件、重复文档或索引异常。</p>
+      </article>
       <article class="card">
         <div class="card-head">
           <h2 class="card-title">导入知识资料</h2>
@@ -158,9 +194,27 @@ async function submitImport() {
       <article v-if="app.selectedDoc" class="card">
         <div class="card-head">
           <h2 class="card-title">片段预览：{{ app.selectedDoc.title }}</h2>
-          <span class="meta-text tabular-nums">
-            状态：{{ app.selectedDoc.parse_status || "unknown" }} · {{ app.selectedDocChunks.length }} 个片段
-          </span>
+          <div class="doc-actions">
+            <button type="button" class="pill-btn" @click="handleRefreshDoc">检查更新</button>
+            <button type="button" class="pill-btn" @click="handleSummarizeDoc">生成摘要</button>
+          </div>
+        </div>
+        <p class="meta-text tabular-nums">
+          状态：{{ app.selectedDoc.parse_status || "unknown" }} · {{ app.selectedDocChunks.length }} 个片段 ·
+          共 {{ app.selectedDocVersions.length }} 个版本
+        </p>
+        <p v-if="docActionMsg" class="msg-ok">{{ docActionMsg }}</p>
+        <div v-if="app.selectedDocRelated.length > 0" class="related-row">
+          <span class="meta-text">关联文档：</span>
+          <button
+            v-for="rel in app.selectedDocRelated"
+            :key="rel.document_id"
+            type="button"
+            class="pill-btn"
+            @click="app.openDocument(rel.document_id)"
+          >
+            {{ rel.title }}
+          </button>
         </div>
         <div class="chunk-list">
           <div v-for="chunk in app.selectedDocChunks" :key="chunk.id" class="chunk-item">
@@ -412,5 +466,34 @@ async function submitImport() {
   padding: var(--sp-8) 0;
   text-align: center;
   color: var(--text-muted);
+}
+
+.header-actions,
+.doc-actions,
+.related-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.issue-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.issue-item {
+  display: flex;
+  gap: var(--sp-2);
+  font-size: 13px;
+  color: var(--status-warn-fg);
+}
+
+.issue-code {
+  font-family: var(--font-mono);
 }
 </style>

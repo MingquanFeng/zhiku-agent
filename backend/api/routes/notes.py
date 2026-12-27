@@ -76,6 +76,7 @@ def create_note(payload: NoteCreate, db: Session = Depends(get_db)) -> Note:
 def list_notes(
     knowledge_base_id: int | None = None,
     origin_type: str | None = None,
+    tag: str | None = None,
     db: Session = Depends(get_db),
 ) -> list[Note]:
     stmt = select(Note).order_by(Note.updated_at.desc(), Note.id.desc())
@@ -83,7 +84,10 @@ def list_notes(
         stmt = stmt.where(Note.knowledge_base_id == knowledge_base_id)
     if origin_type is not None:
         stmt = stmt.where(Note.origin_type == origin_type)
-    return list(db.scalars(stmt))
+    rows = list(db.scalars(stmt))
+    if tag:
+        rows = [n for n in rows if tag in (n.tags or [])]
+    return rows
 
 
 @router.patch("/{note_id}", response_model=NoteOut)
