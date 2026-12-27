@@ -54,10 +54,27 @@ function handleKeydown(e: KeyboardEvent) {
         </div>
 
         <div class="msg-assistant">
-          <p v-if="turn.pending" class="pending-text">正在检索资料并生成回答...</p>
+          <div v-if="turn.pending" class="pending-row">
+            <p class="pending-text">正在检索资料并生成回答...</p>
+            <button type="button" class="stop-btn" @click="app.cancelPendingQuestion()">
+              停止生成
+            </button>
+          </div>
           <p v-else-if="turn.error" class="error-text">{{ turn.error }}</p>
           <template v-else-if="turn.run">
             <div class="answer-body">{{ turn.run.answer || turn.run.error || "（无回答内容）" }}</div>
+            <details v-if="turn.events.length > 0" class="trace-details">
+              <summary class="trace-summary tabular-nums">
+                执行轨迹（{{ turn.events.length }} 步事件 · 用时 {{ turn.run.steps_used }}/{{ turn.run.max_steps }} 步）
+              </summary>
+              <ul class="trace-list">
+                <li v-for="ev in turn.events" :key="ev.event_id" class="trace-item tabular-nums">
+                  <span class="trace-seq">#{{ ev.sequence }}</span>
+                  <span class="trace-type">{{ ev.event_type }}</span>
+                  <span class="trace-payload">{{ JSON.stringify(ev.payload) }}</span>
+                </li>
+              </ul>
+            </details>
             <div v-if="turn.run.citations.length > 0" class="citation-bar">
               <span class="citation-label">引用来源：</span>
               <button
@@ -195,9 +212,67 @@ function handleKeydown(e: KeyboardEvent) {
   word-break: break-word;
 }
 
+.pending-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
 .pending-text {
   margin: 0;
   color: var(--text-muted);
+}
+
+.stop-btn {
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.trace-details {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.trace-summary {
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.trace-list {
+  list-style: none;
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.trace-item {
+  display: flex;
+  gap: var(--sp-2);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.trace-type {
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+
+.trace-payload {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .error-text {

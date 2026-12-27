@@ -134,8 +134,9 @@ class LocalExtractiveLLMClient(LLMClient):
             (m["content"] for m in reversed(messages) if m.get("role") == "user"),
             "",
         )
-        # 从上下文块中抽取编号证据片段
-        blocks = re.split(r"\n(?=\[\d+\]\s)", user_text)
+        # 截断尾部约束指令，避免被当作最后一个证据块内容拼入回答
+        evidence_text = user_text.split("\n\n请仅依据上述知识证据", 1)[0]
+        blocks = re.split(r"\n(?=\[\d+\]\s)", evidence_text)
         evidences: list[tuple[str, str]] = []
         for blk in blocks:
             m = _EVIDENCE_HEADER_RE.match(blk.strip())

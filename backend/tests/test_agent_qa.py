@@ -144,3 +144,23 @@ def test_openai_client_requires_api_key():
         assert False, "expected LLMError"
     except LLMError:
         pass
+
+
+def test_local_llm_does_not_leak_prompt_instruction() -> None:
+    from backend.core.llm import LocalExtractiveLLMClient
+
+    client = LocalExtractiveLLMClient()
+    res = client.chat(
+        [
+            {
+                "role": "user",
+                "content": (
+                    "用户问题：中间件有什么作用？\n\n"
+                    "知识证据：\n[1] 中间件.txt\n中间件用于在工具调用前后拦截与审批。\n\n"
+                    "请仅依据上述知识证据回答，并在句末标注对应编号（如 [1]）。"
+                ),
+            }
+        ]
+    )
+    assert "请仅依据上述知识证据" not in res.content
+    assert "[1]" in res.content

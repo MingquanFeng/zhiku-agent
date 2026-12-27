@@ -106,6 +106,14 @@ export interface RunResult {
   citations: CitationBrief[];
 }
 
+export interface RunEvent {
+  event_id: string;
+  event_type: string;
+  sequence: number;
+  timestamp: string;
+  payload: Record<string, unknown>;
+}
+
 export interface CitationDetail {
   id: number;
   run_id: number;

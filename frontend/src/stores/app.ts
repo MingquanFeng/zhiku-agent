@@ -8,6 +8,7 @@ import type {
   DocumentItem,
   IngestionJob,
   KnowledgeBase,
+  RunEvent,
   RunResult,
 } from "../types/api";
 
@@ -18,6 +19,7 @@ export interface ChatTurn {
   id: string;
   query: string;
   run: RunResult | null;
+  events: RunEvent[];
   pending: boolean;
   error: string | null;
 }
@@ -40,6 +42,7 @@ export const useAppStore = defineStore("app", {
     activeJob: null as IngestionJob | null,
     sessionId: null as number | null,
     chatTurns: [] as ChatTurn[],
+    activeAbortController: null as AbortController | null,
     selectedCitation: null as CitationDetail | null,
     citationLoading: false,
 
@@ -189,28 +192,50 @@ export const useAppStore = defineStore("app", {
         id: `${Date.now()}`,
         query,
         run: null,
+        events: [],
         pending: true,
         error: null,
       };
       this.chatTurns.push(turn);
       const target = this.chatTurns[this.chatTurns.length - 1];
+      const controller = new AbortController();
+      this.activeAbortController = controller;
       try {
-        const res = await api.createRun({
-          query,
-          knowledge_base_ids: [this.selectedKbId],
-          session_id: this.sessionId,
-          mode: "qa",
-        });
+        const res = await api.createRun(
+          {
+            query,
+            knowledge_base_ids: [this.selectedKbId],
+            session_id: this.sessionId,
+            mode: "qa",
+          },
+          controller.signal,
+        );
         target.run = res;
         this.sessionId = res.session_id;
+        try {
+          target.events = await api.getRunEvents(res.id);
+        } catch {
+          // 事件回放失败不阻塞主回答展示
+        }
         if (res.citations.length > 0) {
           await this.inspectCitation(res.citations[0]);
         }
       } catch (err) {
-        target.error = err instanceof Error ? err.message : "问答请求失败";
+        if (err instanceof DOMException && err.name === "AbortError") {
+          target.error = "已取消本次问答请求";
+        } else {
+          target.error = err instanceof Error ? err.message : "问答请求失败";
+        }
       } finally {
+        if (this.activeAbortController === controller) {
+          this.activeAbortController = null;
+        }
         target.pending = false;
       }
+    },
+
+    cancelPendingQuestion() {
+      this.activeAbortController?.abort();
     },
 
     async inspectCitation(brief: CitationBrief) {

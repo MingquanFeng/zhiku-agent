@@ -12,6 +12,7 @@ import type {
   IngestionJob,
   KnowledgeBase,
   KnowledgeBaseCreate,
+  RunEvent,
   RunResult,
 } from "../types/api";
 
@@ -64,16 +65,35 @@ export const api = {
     }),
   getIngestionJob: (jobId: number) => request<IngestionJob>(`/api/v1/ingestion-jobs/${jobId}`),
 
-  createRun: (payload: {
-    query: string;
-    knowledge_base_ids: number[];
-    session_id?: number | null;
-    mode?: "qa" | "research";
-  }) =>
+  createRun: (
+    payload: {
+      query: string;
+      knowledge_base_ids: number[];
+      session_id?: number | null;
+      mode?: "qa" | "research";
+    },
+    signal?: AbortSignal,
+  ) =>
     request<RunResult>("/api/v1/runs", {
       method: "POST",
       body: JSON.stringify(payload),
+      signal,
     }),
+  getRunEvents: async (runId: number): Promise<RunEvent[]> => {
+    const app = useAppStore();
+    const resp = await fetch(`${app.backendBase}/api/v1/runs/${runId}/events`);
+    if (!resp.ok) {
+      throw new Error(`events fetch failed: ${resp.status}`);
+    }
+    const text = await resp.text();
+    const events: RunEvent[] = [];
+    for (const line of text.split("\n")) {
+      if (line.startsWith("data: ")) {
+        events.push(JSON.parse(line.slice(6)) as RunEvent);
+      }
+    }
+    return events;
+  },
   cancelRun: (runId: number) =>
     request<RunResult>(`/api/v1/runs/${runId}/cancel`, { method: "POST" }),
 
