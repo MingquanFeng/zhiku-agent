@@ -16,9 +16,13 @@ import type {
   KbHealthReport,
   KnowledgeBase,
   KnowledgeBaseCreate,
+  LearningPlan,
+  MemoryItem,
+  MemoryType,
   NoteCreate,
   NoteItem,
   RelatedDocumentItem,
+  ReviewCard,
   RunEvent,
   RunResult,
 } from "../types/api";
@@ -147,4 +151,42 @@ export const api = {
     }),
   deleteNote: (noteId: number) =>
     request<void>(`/api/v1/notes/${noteId}`, { method: "DELETE" }),
+
+  listMemories: () => request<MemoryItem[]>("/api/v1/memories"),
+  createMemory: (payload: {
+    memory_type: MemoryType;
+    key: string;
+    content: string;
+    knowledge_base_id?: number | null;
+  }) =>
+    request<MemoryItem>("/api/v1/memories", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  toggleMemory: (memoryId: number, enabled: boolean) =>
+    request<MemoryItem>(`/api/v1/memories/${memoryId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ enabled }),
+    }),
+  deleteMemory: (memoryId: number) =>
+    request<void>(`/api/v1/memories/${memoryId}`, { method: "DELETE" }),
+
+  listLearningPlans: (kbId?: number | null) =>
+    request<LearningPlan[]>(
+      kbId != null ? `/api/v1/learning/plans?knowledge_base_id=${kbId}` : "/api/v1/learning/plans",
+    ),
+  createLearningPlan: (payload: {
+    knowledge_base_id: number;
+    goal: string;
+    level: "beginner" | "intermediate" | "advanced";
+  }) =>
+    request<LearningPlan>("/api/v1/learning/plans", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reviewCard: (cardId: number, correct: boolean) =>
+    request<ReviewCard>(`/api/v1/learning/cards/${cardId}/review`, {
+      method: "POST",
+      body: JSON.stringify({ correct }),
+    }),
 };

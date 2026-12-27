@@ -2,6 +2,7 @@
 import ChatWorkspace from "../components/ChatWorkspace.vue";
 import CitationDrawer from "../components/CitationDrawer.vue";
 import KnowledgeWorkspace from "../components/KnowledgeWorkspace.vue";
+import LearningWorkspace from "../components/LearningWorkspace.vue";
 import NotesWorkspace from "../components/NotesWorkspace.vue";
 import SettingsWorkspace from "../components/SettingsWorkspace.vue";
 import SidebarNav from "../components/SidebarNav.vue";
@@ -17,6 +18,7 @@ const app = useAppStore();
       <ChatWorkspace v-if="app.activeTab === 'chat'" />
       <KnowledgeWorkspace v-else-if="app.activeTab === 'knowledge'" />
       <NotesWorkspace v-else-if="app.activeTab === 'notes'" />
+      <LearningWorkspace v-else-if="app.activeTab === 'learning'" />
       <SettingsWorkspace v-else />
     </main>
     <CitationDrawer class="shell-drawer" />

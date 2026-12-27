@@ -12,6 +12,8 @@ from backend.api.routes import (
     citations,
     documents,
     knowledge_bases,
+    learning,
+    memories,
     notes,
     retrieval,
     runs,
@@ -39,6 +41,8 @@ app.include_router(runs.router)
 app.include_router(citations.router)
 app.include_router(settings.router)
 app.include_router(notes.router)
+app.include_router(memories.router)
+app.include_router(learning.router)
 
 
 @app.get("/api/v1/health")

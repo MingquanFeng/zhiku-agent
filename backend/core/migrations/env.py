@@ -20,6 +20,7 @@ from backend.core.config import get_settings  # noqa: E402
 from backend.core.db import Base  # noqa: E402
 import backend.agent.models  # noqa: E402, F401  注册 Agent/引用/可观测 ORM 模型
 import backend.knowledge.models  # noqa: E402, F401  注册知识库 ORM 模型
+import backend.learning.models  # noqa: E402, F401  注册学习辅助 ORM 模型
 import backend.notes.models  # noqa: E402, F401  注册知识笔记 ORM 模型
 
 # 同步运行时配置，防止 ZHIKU_DATABASE_URL 与 alembic.ini 漂移

@@ -12,6 +12,9 @@ import type {
   IngestionJob,
   KbHealthReport,
   KnowledgeBase,
+  LearningPlan,
+  MemoryItem,
+  MemoryType,
   NoteCreate,
   NoteItem,
   RelatedDocumentItem,
@@ -19,7 +22,7 @@ import type {
   RunResult,
 } from "../types/api";
 
-export type WorkspaceTab = "chat" | "knowledge" | "notes" | "settings";
+export type WorkspaceTab = "chat" | "knowledge" | "notes" | "learning" | "settings";
 export type ThemeMode = "light" | "dark";
 
 export interface ChatTurn {
@@ -58,6 +61,8 @@ export const useAppStore = defineStore("app", {
     citationLoading: false,
     settings: null as AppSettings | null,
     notes: [] as NoteItem[],
+    memories: [] as MemoryItem[],
+    learningPlans: [] as LearningPlan[],
 
     loadingKbs: false,
     loadingDocs: false,
@@ -91,7 +96,12 @@ export const useAppStore = defineStore("app", {
       try {
         await api.getHealth();
         this.backendOnline = true;
-        await Promise.all([this.fetchKnowledgeBases(), this.fetchSettings(), this.fetchNotes()]);
+        await Promise.all([
+          this.fetchKnowledgeBases(),
+          this.fetchSettings(),
+          this.fetchNotes(),
+          this.fetchMemories(),
+        ]);
       } catch (err) {
         this.backendOnline = false;
         this.errorBanner = err instanceof Error ? err.message : "无法连接本地后端服务";
@@ -337,6 +347,45 @@ export const useAppStore = defineStore("app", {
     async deleteNote(noteId: number) {
       await api.deleteNote(noteId);
       await this.fetchNotes();
+    },
+
+    async fetchMemories() {
+      this.memories = await api.listMemories();
+    },
+
+    async addMemory(payload: { memory_type: MemoryType; key: string; content: string }) {
+      await api.createMemory({ ...payload, knowledge_base_id: this.selectedKbId });
+      await this.fetchMemories();
+    },
+
+    async toggleMemory(memoryId: number, enabled: boolean) {
+      await api.toggleMemory(memoryId, enabled);
+      await this.fetchMemories();
+    },
+
+    async deleteMemory(memoryId: number) {
+      await api.deleteMemory(memoryId);
+      await this.fetchMemories();
+    },
+
+    async fetchLearningPlans() {
+      this.learningPlans = await api.listLearningPlans(this.selectedKbId);
+    },
+
+    async createLearningPlan(goal: string, level: "beginner" | "intermediate" | "advanced") {
+      if (this.selectedKbId === null) return null;
+      const plan = await api.createLearningPlan({
+        knowledge_base_id: this.selectedKbId,
+        goal,
+        level,
+      });
+      await this.fetchLearningPlans();
+      return plan;
+    },
+
+    async submitCardReview(cardId: number, correct: boolean) {
+      await api.reviewCard(cardId, correct);
+      await this.fetchLearningPlans();
     },
   },
 });

@@ -1,11 +1,26 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from "vue";
 import { useAppStore } from "../stores/app";
+import type { MemoryType } from "../types/api";
 
 const app = useAppStore();
 const saving = ref(false);
 const saveMsg = ref<string | null>(null);
 const saveErr = ref<string | null>(null);
+const memType = ref<MemoryType>("user");
+const memKey = ref("");
+const memContent = ref("");
+
+async function submitMemory() {
+  if (!memKey.value.trim() || !memContent.value.trim()) return;
+  await app.addMemory({
+    memory_type: memType.value,
+    key: memKey.value.trim(),
+    content: memContent.value.trim(),
+  });
+  memKey.value = "";
+  memContent.value = "";
+}
 
 const form = reactive({
   llm_provider: "local" as "local" | "openai",
@@ -125,6 +140,44 @@ async function submit() {
             <input id="cfg-budget" v-model.number="form.context_token_budget" type="number" min="500" max="128000" step="500" class="tabular-nums" />
           </div>
         </div>
+      </article>
+
+      <article class="card">
+        <h2 class="card-title">用户与知识库记忆（M-13）</h2>
+        <div class="fields-grid">
+          <div class="field">
+            <label for="mem-type">记忆类型</label>
+            <select id="mem-type" v-model="memType">
+              <option value="user">用户偏好</option>
+              <option value="kb">知识库规则</option>
+              <option value="learning">学习记忆</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="mem-key">记忆标签</label>
+            <input id="mem-key" v-model="memKey" type="text" placeholder="例如：解释风格" />
+          </div>
+          <div class="field field-wide">
+            <label for="mem-content">记忆内容</label>
+            <input id="mem-content" v-model="memContent" type="text" placeholder="例如：优先用简洁要点和代码示例说明" />
+          </div>
+        </div>
+        <div>
+          <button type="button" class="secondary-btn" @click="submitMemory">添加记忆</button>
+        </div>
+        <ul v-if="app.memories.length > 0" class="mem-list">
+          <li v-for="m in app.memories" :key="m.id" class="mem-row">
+            <div>
+              <strong>[{{ m.memory_type }}] {{ m.key }}</strong>：{{ m.content }}
+            </div>
+            <div class="mem-actions">
+              <button type="button" class="secondary-btn" @click="app.toggleMemory(m.id, !m.enabled)">
+                {{ m.enabled ? "已启用" : "已停用" }}
+              </button>
+              <button type="button" class="secondary-btn" @click="app.deleteMemory(m.id)">删除</button>
+            </div>
+          </li>
+        </ul>
       </article>
     </form>
   </section>
@@ -308,5 +361,32 @@ async function submit() {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+.mem-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.mem-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+
+.mem-actions {
+  display: flex;
+  gap: var(--sp-2);
+  flex-shrink: 0;
 }
 </style>

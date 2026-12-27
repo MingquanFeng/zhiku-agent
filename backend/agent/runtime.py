@@ -17,6 +17,7 @@ from backend.agent.context import build_knowledge_context
 from backend.agent.models import (
     AgentRun,
     Citation,
+    MemoryRecord,
     Message,
     ModelCallRecord,
     SessionRecord,
@@ -327,6 +328,25 @@ def execute_qa_run(
                 "请仅依据上述知识证据回答，并在句末标注对应编号（如 [1]）。"
             )
             system_prompt = RESEARCH_SYSTEM_PROMPT if mode == "research" else QA_SYSTEM_PROMPT
+            active_memories = list(
+                db.scalars(
+                    select(MemoryRecord)
+                    .where(
+                        MemoryRecord.enabled.is_(True),
+                        MemoryRecord.memory_type.in_(["user", "kb"]),
+                    )
+                    .order_by(MemoryRecord.id)
+                    .limit(6)
+                )
+            )
+            scoped_memories = [
+                m
+                for m in active_memories
+                if m.knowledge_base_id is None or m.knowledge_base_id in knowledge_base_ids
+            ]
+            if scoped_memories:
+                mem_lines = "\n".join(f"- {m.key}: {m.content}" for m in scoped_memories)
+                system_prompt = f"{system_prompt}\n用户与知识库偏好记忆（非知识证据）：\n{mem_lines}\n"
             messages = [
                 {"role": "system", "content": system_prompt},
                 *history_msgs,

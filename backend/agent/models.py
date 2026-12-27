@@ -136,3 +136,23 @@ class ModelCallRecord(Base):
     completion_tokens: Mapped[int] = mapped_column(nullable=False, default=0)
     latency_ms: Mapped[float | None] = mapped_column(nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+
+
+class MemoryRecord(Base):
+    """用户与学习记忆表（M-13，PRD 19.2/19.3，与知识库严格隔离）。"""
+
+    __tablename__ = "memories"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # memory_type: user | learning | research | kb | task
+    memory_type: Mapped[str] = mapped_column(String(32), default="user", nullable=False)
+    knowledge_base_id: Mapped[int | None] = mapped_column(
+        ForeignKey("knowledge_bases.id", ondelete="CASCADE"), nullable=True
+    )
+    key: Mapped[str] = mapped_column(String(200), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    enabled: Mapped[bool] = mapped_column(default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        default=utcnow, onupdate=utcnow, nullable=False
+    )

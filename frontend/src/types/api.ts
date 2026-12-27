@@ -188,6 +188,54 @@ export interface RelatedDocumentItem {
   score: number;
 }
 
+export type MemoryType = "user" | "learning" | "research" | "kb" | "task";
+
+export interface MemoryItem {
+  id: number;
+  memory_type: MemoryType;
+  knowledge_base_id: number | null;
+  key: string;
+  content: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LearningItem {
+  id: number;
+  plan_id: number;
+  title: string;
+  summary: string;
+  source_chunk_id: number | null;
+  status: string;
+  mastery_score: number;
+}
+
+export interface ReviewCard {
+  id: number;
+  knowledge_base_id: number;
+  plan_id: number;
+  learning_item_id: number | null;
+  question: string;
+  answer: string;
+  source_chunk_id: number | null;
+  review_count: number;
+  correct_count: number;
+  last_reviewed_at: string | null;
+  next_review_at: string;
+}
+
+export interface LearningPlan {
+  id: number;
+  knowledge_base_id: number;
+  goal: string;
+  level: string;
+  status: string;
+  created_at: string;
+  items: LearningItem[];
+  cards: ReviewCard[];
+}
+
 export interface CitationDetail {
   id: number;
   run_id: number;

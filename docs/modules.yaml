@@ -72,6 +72,16 @@ modules:
       - 严格区分 origin_type（user_note / agent_summary / agent_research），禁止与原始资料混用
     verify: "uv run pytest backend/tests/test_notes.py -q"
 
+  - path: backend/learning/
+    role: 学习辅助模块（学习计划、知识点提取、间隔重复复习卡片）（M-12）
+    public_entry: backend/learning/service.py
+    forbidden_imports:
+      - backend/api/
+      - frontend/
+    invariants:
+      - 掌握度仅随真实复习测试结果变化，严禁因文档已阅读而自动标记已掌握
+    verify: "uv run pytest backend/tests/test_learning_and_memory.py -q"
+
   - path: frontend/
     role: Tauri 2 + Vue 3 + Pinia + Vue Router 桌面客户端交互层
     public_entry: frontend/src/main.ts

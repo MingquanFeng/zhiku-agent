@@ -91,6 +91,21 @@ async function submitCreateKb() {
         <button
           type="button"
           role="tab"
+          :aria-selected="app.activeTab === 'learning'"
+          class="nav-item"
+          :class="{ active: app.activeTab === 'learning' }"
+          @click="app.activeTab = 'learning'; app.fetchLearningPlans()"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+            <path d="M6 12v5c3 3 9 3 12 0v-5" />
+          </svg>
+          <span>学习中心</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           :aria-selected="app.activeTab === 'settings'"
           class="nav-item"
           :class="{ active: app.activeTab === 'settings' }"
