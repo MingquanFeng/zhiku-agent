@@ -129,6 +129,31 @@ export type AppSettingsUpdate = Partial<
   Omit<AppSettings, "data_dir" | "has_api_key">
 >;
 
+export type NoteOriginType = "user_note" | "agent_summary" | "agent_research";
+
+export interface NoteItem {
+  id: number;
+  knowledge_base_id: number | null;
+  run_id: number | null;
+  title: string;
+  content: string;
+  origin_type: NoteOriginType;
+  tags: string[];
+  source_citation_ids: number[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NoteCreate {
+  title: string;
+  content: string;
+  knowledge_base_id?: number | null;
+  run_id?: number | null;
+  origin_type?: NoteOriginType;
+  tags?: string[];
+  source_citation_ids?: number[];
+}
+
 export interface CitationDetail {
   id: number;
   run_id: number;

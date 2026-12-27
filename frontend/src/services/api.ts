@@ -14,6 +14,8 @@ import type {
   IngestionJob,
   KnowledgeBase,
   KnowledgeBaseCreate,
+  NoteCreate,
+  NoteItem,
   RunEvent,
   RunResult,
 } from "../types/api";
@@ -108,4 +110,21 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+
+  listNotes: (kbId?: number | null) =>
+    request<NoteItem[]>(
+      kbId != null ? `/api/v1/notes?knowledge_base_id=${kbId}` : "/api/v1/notes",
+    ),
+  createNote: (payload: NoteCreate) =>
+    request<NoteItem>("/api/v1/notes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateNote: (noteId: number, payload: { title?: string; content?: string; tags?: string[] }) =>
+    request<NoteItem>(`/api/v1/notes/${noteId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteNote: (noteId: number) =>
+    request<void>(`/api/v1/notes/${noteId}`, { method: "DELETE" }),
 };

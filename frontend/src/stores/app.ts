@@ -10,11 +10,13 @@ import type {
   DocumentItem,
   IngestionJob,
   KnowledgeBase,
+  NoteCreate,
+  NoteItem,
   RunEvent,
   RunResult,
 } from "../types/api";
 
-export type WorkspaceTab = "chat" | "knowledge" | "settings";
+export type WorkspaceTab = "chat" | "knowledge" | "notes" | "settings";
 export type ThemeMode = "light" | "dark";
 
 export interface ChatTurn {
@@ -49,6 +51,7 @@ export const useAppStore = defineStore("app", {
     selectedCitation: null as CitationDetail | null,
     citationLoading: false,
     settings: null as AppSettings | null,
+    notes: [] as NoteItem[],
 
     loadingKbs: false,
     loadingDocs: false,
@@ -82,7 +85,7 @@ export const useAppStore = defineStore("app", {
       try {
         await api.getHealth();
         this.backendOnline = true;
-        await Promise.all([this.fetchKnowledgeBases(), this.fetchSettings()]);
+        await Promise.all([this.fetchKnowledgeBases(), this.fetchSettings(), this.fetchNotes()]);
       } catch (err) {
         this.backendOnline = false;
         this.errorBanner = err instanceof Error ? err.message : "无法连接本地后端服务";
@@ -267,6 +270,36 @@ export const useAppStore = defineStore("app", {
     async saveSettings(payload: AppSettingsUpdate) {
       this.settings = await api.updateSettings(payload);
       return this.settings;
+    },
+
+    async fetchNotes() {
+      this.notes = await api.listNotes(this.selectedKbId);
+    },
+
+    async createNote(payload: NoteCreate) {
+      const note = await api.createNote({
+        ...payload,
+        knowledge_base_id: payload.knowledge_base_id ?? this.selectedKbId,
+      });
+      await this.fetchNotes();
+      return note;
+    },
+
+    async saveTurnAsNote(turn: ChatTurn) {
+      if (!turn.run?.answer) return null;
+      return this.createNote({
+        title: turn.query.slice(0, 60),
+        content: turn.run.answer,
+        knowledge_base_id: this.selectedKbId,
+        run_id: turn.run.id,
+        origin_type: turn.run.mode === "research" ? "agent_research" : "agent_summary",
+        source_citation_ids: turn.run.citations.map((c) => c.id),
+      });
+    },
+
+    async deleteNote(noteId: number) {
+      await api.deleteNote(noteId);
+      await this.fetchNotes();
     },
   },
 });

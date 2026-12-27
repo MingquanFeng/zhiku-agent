@@ -62,6 +62,16 @@ modules:
       - 调整检索/分块/Agent 策略后必须跑评估对比，严禁为过关而降低评估标准
     verify: "uv run pytest -q"
 
+  - path: backend/notes/
+    role: 知识整理与知识笔记沉淀模块（M-11）
+    public_entry: backend/notes/models.py
+    forbidden_imports:
+      - backend/api/
+      - frontend/
+    invariants:
+      - 严格区分 origin_type（user_note / agent_summary / agent_research），禁止与原始资料混用
+    verify: "uv run pytest backend/tests/test_notes.py -q"
+
   - path: frontend/
     role: Tauri 2 + Vue 3 + Pinia + Vue Router 桌面客户端交互层
     public_entry: frontend/src/main.ts

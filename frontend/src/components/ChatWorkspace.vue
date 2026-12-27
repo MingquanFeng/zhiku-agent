@@ -99,17 +99,27 @@ function handleKeydown(e: KeyboardEvent) {
                 </li>
               </ul>
             </details>
-            <div v-if="turn.run.citations.length > 0" class="citation-bar">
-              <span class="citation-label">引用来源：</span>
+            <div v-if="turn.run.citations.length > 0 || turn.run.answer" class="citation-bar">
+              <template v-if="turn.run.citations.length > 0">
+                <span class="citation-label">引用来源：</span>
+                <button
+                  v-for="cit in turn.run.citations"
+                  :key="cit.id"
+                  type="button"
+                  class="citation-chip tabular-nums"
+                  :class="{ active: app.selectedCitation?.id === cit.id }"
+                  @click="app.inspectCitation(cit)"
+                >
+                  [{{ cit.citation_index }}]
+                </button>
+              </template>
               <button
-                v-for="cit in turn.run.citations"
-                :key="cit.id"
+                v-if="turn.run.answer"
                 type="button"
-                class="citation-chip tabular-nums"
-                :class="{ active: app.selectedCitation?.id === cit.id }"
-                @click="app.inspectCitation(cit)"
+                class="save-note-btn"
+                @click="app.saveTurnAsNote(turn).then(() => { app.activeTab = 'notes'; })"
               >
-                [{{ cit.citation_index }}]
+                存为知识笔记
               </button>
             </div>
           </template>
@@ -361,6 +371,22 @@ function handleKeydown(e: KeyboardEvent) {
 .citation-chip:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.save-note-btn {
+  margin-left: auto;
+  height: 24px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.save-note-btn:hover {
+  border-color: var(--accent);
   color: var(--accent);
 }
 

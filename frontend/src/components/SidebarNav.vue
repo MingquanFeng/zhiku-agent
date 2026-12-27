@@ -76,6 +76,21 @@ async function submitCreateKb() {
         <button
           type="button"
           role="tab"
+          :aria-selected="app.activeTab === 'notes'"
+          class="nav-item"
+          :class="{ active: app.activeTab === 'notes' }"
+          @click="app.activeTab = 'notes'; app.fetchNotes()"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+            <path d="M14 2v6h6M16 13H8M16 17H8M10 9H8" />
+          </svg>
+          <span>知识笔记</span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           :aria-selected="app.activeTab === 'settings'"
           class="nav-item"
           :class="{ active: app.activeTab === 'settings' }"
