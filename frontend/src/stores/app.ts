@@ -43,6 +43,7 @@ export const useAppStore = defineStore("app", {
 
     activeJob: null as IngestionJob | null,
     sessionId: null as number | null,
+    qaMode: "qa" as "qa" | "research",
     chatTurns: [] as ChatTurn[],
     activeAbortController: null as AbortController | null,
     selectedCitation: null as CitationDetail | null,
@@ -209,7 +210,7 @@ export const useAppStore = defineStore("app", {
             query,
             knowledge_base_ids: [this.selectedKbId],
             session_id: this.sessionId,
-            mode: "qa",
+            mode: this.qaMode,
           },
           controller.signal,
         );

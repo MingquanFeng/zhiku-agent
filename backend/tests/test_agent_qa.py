@@ -164,3 +164,30 @@ def test_local_llm_does_not_leak_prompt_instruction() -> None:
     )
     assert "请仅依据上述知识证据" not in res.content
     assert "[1]" in res.content
+
+
+def test_research_mode_plans_subtasks_and_generates_report(client, kb_id) -> None:
+    _seed_and_index(client, kb_id)
+
+    res = client.post(
+        "/api/v1/runs",
+        json={
+            "query": "比较 状态持久化 和 工具调用 的机制",
+            "knowledge_base_ids": [kb_id],
+            "mode": "research",
+            "max_steps": 4,
+        },
+    )
+    assert res.status_code == 201
+    body = res.json()
+    assert body["mode"] == "research"
+    assert body["status"] == "completed"
+    assert body["steps_used"] <= 4
+    assert "## 研究目标" in body["answer"]
+    assert "## 核心结论" in body["answer"]
+    assert len(body["citations"]) >= 1
+
+    ev_res = client.get(f"/api/v1/runs/{body['id']}/events")
+    assert ev_res.status_code == 200
+    assert "research.planned" in ev_res.text
+    assert "research.subtask.completed" in ev_res.text

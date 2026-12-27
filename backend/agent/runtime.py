@@ -3,6 +3,7 @@
 包含硬编码 max_steps 上限、工具调用/模型调用可观测记录与统一 SSE 事件流构建。
 """
 
+import re
 import time
 import uuid
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from backend.agent.models import (
     SessionRecord,
     ToolCallRecord,
 )
-from backend.agent.prompts import QA_SYSTEM_PROMPT
+from backend.agent.prompts import QA_SYSTEM_PROMPT, RESEARCH_SYSTEM_PROMPT
 from backend.agent.tools import KnowledgeToolbox
 from backend.core.config import apply_runtime_overrides, get_settings
 from backend.core.llm import LLMClient, get_llm_client
@@ -101,6 +102,30 @@ def _record_tool(
     )
 
 
+_SUBQUERY_SPLIT_RE = re.compile(r"[、，,；;？?]|以及|和|与|\bvs\b|\band\b", re.IGNORECASE)
+
+
+def _plan_research_subqueries(query: str, max_items: int) -> list[str]:
+    """将复杂研究问题拆分为受控子问题列表（M-08）。"""
+    cleaned = re.sub(r"^(请|帮我)?(比较|对比|分析|总结|研究)\s*", "", query.strip())
+    parts = [p.strip() for p in _SUBQUERY_SPLIT_RE.split(cleaned) if len(p.strip()) >= 2]
+    subqueries: list[str] = [query.strip()]
+    for part in parts:
+        if part not in subqueries and len(subqueries) < max_items:
+            subqueries.append(part)
+    return subqueries[:max(1, max_items)]
+
+
+def _dedupe_hits(hits: list[RetrievalHit]) -> list[RetrievalHit]:
+    """跨子任务检索结果按 chunk_id 去重并保留更高得分。"""
+    best: dict[int, RetrievalHit] = {}
+    for hit in hits:
+        prev = best.get(hit.chunk_id)
+        if prev is None or hit.retrieval_score > prev.retrieval_score:
+            best[hit.chunk_id] = hit
+    return sorted(best.values(), key=lambda h: h.retrieval_score, reverse=True)
+
+
 def execute_qa_run(
     db: Session,
     *,
@@ -178,26 +203,40 @@ def execute_qa_run(
     collected_hits: list[RetrievalHit] = []
 
     try:
-        # 第 1 步：主混合检索
-        emit("retrieval.started", {"query": query, "method": "hybrid"})
-        t0 = time.perf_counter()
-        hits = toolbox.search_knowledge(query, method="hybrid", top_k=5)
-        lat = round((time.perf_counter() - t0) * 1000, 2)
-        run.steps_used += 1
-        _record_tool(
-            db,
-            run_id=run.id,
-            tool_name="search_knowledge",
-            arguments={"query": query, "method": "hybrid", "top_k": 5},
-            hits=hits,
-            latency_ms=lat,
-        )
-        collected_hits.extend(hits)
-        emit("retrieval.completed", {"hit_count": len(hits), "latency_ms": lat})
-
-        # 第 2 步（有限补充检索/扩展）：证据稀少且未达 max_steps 时自动补充
-        if len(collected_hits) < 2 and run.steps_used < step_limit:
-            if len(collected_hits) == 1:
+        if mode == "research":
+            subqueries = _plan_research_subqueries(query, max_items=min(step_limit, 3))
+            emit(
+                "research.planned",
+                {
+                    "sub_tasks": [
+                        {"task_id": f"T{i + 1}", "question": q, "status": "pending"}
+                        for i, q in enumerate(subqueries)
+                    ]
+                },
+            )
+            for idx, sub_q in enumerate(subqueries):
+                if run.steps_used >= step_limit:
+                    break
+                emit("retrieval.started", {"task_id": f"T{idx + 1}", "query": sub_q, "method": "hybrid"})
+                t0 = time.perf_counter()
+                sub_hits = toolbox.search_knowledge(sub_q, method="hybrid", top_k=4)
+                lat = round((time.perf_counter() - t0) * 1000, 2)
+                run.steps_used += 1
+                _record_tool(
+                    db,
+                    run_id=run.id,
+                    tool_name="search_knowledge",
+                    arguments={"task_id": f"T{idx + 1}", "query": sub_q, "method": "hybrid", "top_k": 4},
+                    hits=sub_hits,
+                    latency_ms=lat,
+                )
+                collected_hits.extend(sub_hits)
+                emit(
+                    "research.subtask.completed",
+                    {"task_id": f"T{idx + 1}", "question": sub_q, "hit_count": len(sub_hits), "latency_ms": lat},
+                )
+            collected_hits = _dedupe_hits(collected_hits)
+            if collected_hits and run.steps_used < step_limit:
                 anchor_id = collected_hits[0].chunk_id
                 t1 = time.perf_counter()
                 extra = toolbox.get_related_chunks(anchor_id, window=1)
@@ -211,23 +250,59 @@ def execute_qa_run(
                     hits=extra,
                     latency_ms=lat1,
                 )
-                collected_hits.extend(extra)
+                collected_hits = _dedupe_hits([*collected_hits, *extra])
                 emit("tool.completed", {"tool": "get_related_chunks", "hit_count": len(extra)})
-            else:
-                t1 = time.perf_counter()
-                kw_hits = toolbox.search_knowledge(query, method="keyword", top_k=5)
-                lat1 = round((time.perf_counter() - t1) * 1000, 2)
-                run.steps_used += 1
-                _record_tool(
-                    db,
-                    run_id=run.id,
-                    tool_name="search_knowledge",
-                    arguments={"query": query, "method": "keyword", "top_k": 5},
-                    hits=kw_hits,
-                    latency_ms=lat1,
-                )
-                collected_hits.extend(kw_hits)
-                emit("retrieval.completed", {"method": "keyword", "hit_count": len(kw_hits)})
+        else:
+            # 第 1 步：主混合检索
+            emit("retrieval.started", {"query": query, "method": "hybrid"})
+            t0 = time.perf_counter()
+            hits = toolbox.search_knowledge(query, method="hybrid", top_k=5)
+            lat = round((time.perf_counter() - t0) * 1000, 2)
+            run.steps_used += 1
+            _record_tool(
+                db,
+                run_id=run.id,
+                tool_name="search_knowledge",
+                arguments={"query": query, "method": "hybrid", "top_k": 5},
+                hits=hits,
+                latency_ms=lat,
+            )
+            collected_hits.extend(hits)
+            emit("retrieval.completed", {"hit_count": len(hits), "latency_ms": lat})
+
+            # 第 2 步（有限补充检索/扩展）：证据稀少且未达 max_steps 时自动补充
+            if len(collected_hits) < 2 and run.steps_used < step_limit:
+                if len(collected_hits) == 1:
+                    anchor_id = collected_hits[0].chunk_id
+                    t1 = time.perf_counter()
+                    extra = toolbox.get_related_chunks(anchor_id, window=1)
+                    lat1 = round((time.perf_counter() - t1) * 1000, 2)
+                    run.steps_used += 1
+                    _record_tool(
+                        db,
+                        run_id=run.id,
+                        tool_name="get_related_chunks",
+                        arguments={"chunk_id": anchor_id, "window": 1},
+                        hits=extra,
+                        latency_ms=lat1,
+                    )
+                    collected_hits.extend(extra)
+                    emit("tool.completed", {"tool": "get_related_chunks", "hit_count": len(extra)})
+                else:
+                    t1 = time.perf_counter()
+                    kw_hits = toolbox.search_knowledge(query, method="keyword", top_k=5)
+                    lat1 = round((time.perf_counter() - t1) * 1000, 2)
+                    run.steps_used += 1
+                    _record_tool(
+                        db,
+                        run_id=run.id,
+                        tool_name="search_knowledge",
+                        arguments={"query": query, "method": "keyword", "top_k": 5},
+                        hits=kw_hits,
+                        latency_ms=lat1,
+                    )
+                    collected_hits.extend(kw_hits)
+                    emit("retrieval.completed", {"method": "keyword", "hit_count": len(kw_hits)})
 
         # M-10 上下文组装
         built = build_knowledge_context(
@@ -251,8 +326,9 @@ def execute_qa_run(
                 f"知识证据：\n{built.text}\n\n"
                 "请仅依据上述知识证据回答，并在句末标注对应编号（如 [1]）。"
             )
+            system_prompt = RESEARCH_SYSTEM_PROMPT if mode == "research" else QA_SYSTEM_PROMPT
             messages = [
-                {"role": "system", "content": QA_SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 *history_msgs,
                 {"role": "user", "content": user_prompt},
             ]

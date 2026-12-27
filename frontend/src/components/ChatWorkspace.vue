@@ -31,13 +31,37 @@ function handleKeydown(e: KeyboardEvent) {
           当前范围：{{ app.selectedKb ? app.selectedKb.name : "未选择知识库" }}
         </p>
       </div>
-      <button
-        type="button"
-        class="secondary-btn"
-        @click="app.rightPanelOpen = !app.rightPanelOpen"
-      >
-        {{ app.rightPanelOpen ? "收起引用面板" : "展开引用面板" }}
-      </button>
+      <div class="header-actions">
+        <div class="mode-switch" role="tablist" aria-label="问答模式">
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="app.qaMode === 'qa'"
+            class="pill-btn"
+            :class="{ active: app.qaMode === 'qa' }"
+            @click="app.qaMode = 'qa'"
+          >
+            快速问答
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="app.qaMode === 'research'"
+            class="pill-btn"
+            :class="{ active: app.qaMode === 'research' }"
+            @click="app.qaMode = 'research'"
+          >
+            深度研究
+          </button>
+        </div>
+        <button
+          type="button"
+          class="secondary-btn"
+          @click="app.rightPanelOpen = !app.rightPanelOpen"
+        >
+          {{ app.rightPanelOpen ? "收起引用面板" : "展开引用面板" }}
+        </button>
+      </div>
     </header>
 
     <div class="messages-scroll">
@@ -148,6 +172,35 @@ function handleKeydown(e: KeyboardEvent) {
   border-radius: var(--radius-sm);
   background: var(--bg-surface);
   cursor: pointer;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.mode-switch {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.pill-btn {
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pill-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
 }
 
 .messages-scroll {

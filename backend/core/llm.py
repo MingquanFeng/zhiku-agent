@@ -148,10 +148,27 @@ class LocalExtractiveLLMClient(LLMClient):
             if snippet:
                 evidences.append((idx, snippet))
 
+        system_text = next(
+            (m.get("content", "") for m in messages if m.get("role") == "system"),
+            "",
+        )
+        is_research = "研究报告" in system_text
+
         if not evidences:
             answer = "当前知识库中没有检索到足以支持回答的相关资料。"
+        elif is_research:
+            goal_line = user_text.splitlines()[0].replace("用户问题：", "").strip()
+            parts = [
+                f"## 研究目标\n{goal_line}",
+                "## 核心结论\n已综合知识库中检索到的多份证据片段进行归纳 [1]。",
+                "## 关键证据与对比",
+            ]
+            for idx, snippet in evidences[:5]:
+                parts.append(f"- {snippet} [{idx}]")
+            parts.append("## 未覆盖问题与建议\n- 当前结论仅基于本地已索引资料，如需更全面对比可补充相关文档。")
+            answer = "\n\n".join(parts)
         else:
-            parts = [f"根据知识库检索到的资料，要点如下："]
+            parts = ["根据知识库检索到的资料，要点如下："]
             for idx, snippet in evidences[:3]:
                 parts.append(f"- {snippet} [{idx}]")
             answer = "\n".join(parts)
