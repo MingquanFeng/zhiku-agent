@@ -1,12 +1,82 @@
 /** 后端 REST API 客户端（M-19）。UI 不直接访问向量数据库，一律经由本层。 */
 
 import { useAppStore } from "../stores/app";
+import type {
+  ChunkItem,
+  CitationDetail,
+  DocumentDetail,
+  DocumentItem,
+  Health,
+  ImportAccepted,
+  ImportRequest,
+  IngestionJob,
+  KnowledgeBase,
+  KnowledgeBaseCreate,
+  RunResult,
+} from "../types/api";
 
-export async function getHealth(): Promise<{ status: string }> {
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const app = useAppStore();
-  const resp = await fetch(`${app.backendBase}/api/v1/health`);
+  const resp = await fetch(`${app.backendBase}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
   if (!resp.ok) {
-    throw new Error(`health check failed: ${resp.status}`);
+    let detail = `${resp.status} ${resp.statusText}`;
+    try {
+      const body = (await resp.json()) as { detail?: string };
+      if (body.detail) detail = body.detail;
+    } catch {
+      // 忽略非 JSON 错误体
+    }
+    throw new Error(detail);
   }
-  return resp.json() as Promise<{ status: string }>;
+  if (resp.status === 204) return undefined as T;
+  return resp.json() as Promise<T>;
 }
+
+export const api = {
+  getHealth: () => request<Health>("/api/v1/health"),
+
+  listKnowledgeBases: () => request<KnowledgeBase[]>("/api/v1/knowledge-bases"),
+  createKnowledgeBase: (payload: KnowledgeBaseCreate) =>
+    request<KnowledgeBase>("/api/v1/knowledge-bases", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  reindexKnowledgeBase: (kbId: number) =>
+    request<{ index_version_id: number }>(`/api/v1/knowledge-bases/${kbId}/reindex`, {
+      method: "POST",
+    }),
+
+  listDocuments: (kbId: number) =>
+    request<DocumentItem[]>(`/api/v1/documents?knowledge_base_id=${kbId}`),
+  getDocument: (docId: number) => request<DocumentDetail>(`/api/v1/documents/${docId}`),
+  listChunks: (docId: number) => request<ChunkItem[]>(`/api/v1/documents/${docId}/chunks`),
+
+  importDocuments: (payload: ImportRequest) =>
+    request<ImportAccepted>("/api/v1/documents/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  getIngestionJob: (jobId: number) => request<IngestionJob>(`/api/v1/ingestion-jobs/${jobId}`),
+
+  createRun: (payload: {
+    query: string;
+    knowledge_base_ids: number[];
+    session_id?: number | null;
+    mode?: "qa" | "research";
+  }) =>
+    request<RunResult>("/api/v1/runs", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  cancelRun: (runId: number) =>
+    request<RunResult>(`/api/v1/runs/${runId}/cancel`, { method: "POST" }),
+
+  getCitation: (citationId: number) =>
+    request<CitationDetail>(`/api/v1/citations/${citationId}`),
+};

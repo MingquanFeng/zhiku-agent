@@ -3,3 +3,125 @@
 export interface Health {
   status: string;
 }
+
+export interface KnowledgeBase {
+  id: number;
+  name: string;
+  description: string | null;
+  icon: string | null;
+  storage_path: string | null;
+  index_status: string;
+  is_archived: boolean;
+  document_count: number;
+  chunk_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeBaseCreate {
+  name: string;
+  description?: string | null;
+}
+
+export interface DocumentItem {
+  id: number;
+  knowledge_base_id: number;
+  title: string;
+  file_name: string | null;
+  file_type: string | null;
+  language: string | null;
+  current_version_id: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentDetail extends DocumentItem {
+  parse_status: string | null;
+  parse_warnings: string[] | null;
+  parser_name: string | null;
+  parser_version: string | null;
+}
+
+export interface ChunkItem {
+  id: number;
+  document_id: number;
+  chunk_index: number;
+  content: string;
+  title_path: string[] | null;
+  page_start: number | null;
+  page_end: number | null;
+  token_count: number | null;
+}
+
+export interface ImportRequest {
+  knowledge_base_id: number;
+  files?: Array<{ path: string; mode: "reference" | "managed" }>;
+  texts?: Array<{ title: string; content: string }>;
+}
+
+export interface ImportAccepted {
+  job_id: number;
+  item_count: number;
+}
+
+export interface IngestionJobItem {
+  id: number;
+  source_type: string;
+  source_uri: string;
+  file_name: string | null;
+  status: string;
+  error: string | null;
+  document_id: number | null;
+}
+
+export interface IngestionJob {
+  id: number;
+  knowledge_base_id: number;
+  status: string;
+  error: string | null;
+  items: IngestionJobItem[];
+}
+
+export interface CitationBrief {
+  id: number;
+  citation_index: number;
+  chunk_id: number | null;
+  document_id: number | null;
+  document_version_id: number | null;
+  quote: string;
+  locator: Record<string, unknown>;
+}
+
+export interface RunResult {
+  id: number;
+  session_id: number;
+  knowledge_base_ids: number[];
+  query: string;
+  mode: string;
+  status: string;
+  max_steps: number;
+  steps_used: number;
+  answer: string | null;
+  error: string | null;
+  citations: CitationBrief[];
+}
+
+export interface CitationDetail {
+  id: number;
+  run_id: number;
+  citation_index: number;
+  available: boolean;
+  unavailable_reason: string | null;
+  knowledge_base_id: number | null;
+  knowledge_base_name: string | null;
+  document_id: number | null;
+  document_name: string | null;
+  document_version_id: number | null;
+  version_number: number | null;
+  chunk_id: number | null;
+  title_path: string[] | null;
+  quote: string;
+  full_content: string | null;
+  source_uri: string | null;
+  locator: Record<string, unknown>;
+}

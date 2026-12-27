@@ -1,0 +1,416 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { useAppStore } from "../stores/app";
+
+const app = useAppStore();
+const importMode = ref<"file" | "text">("file");
+const filePath = ref("");
+const textTitle = ref("");
+const textContent = ref("");
+const importing = ref(false);
+const importMsg = ref<string | null>(null);
+const importErr = ref<string | null>(null);
+
+async function submitImport() {
+  importMsg.value = null;
+  importErr.value = null;
+  importing.value = true;
+  try {
+    if (importMode.value === "file") {
+      await app.importPathOrText({ filePath: filePath.value });
+      filePath.value = "";
+    } else {
+      await app.importPathOrText({
+        textTitle: textTitle.value,
+        textContent: textContent.value,
+      });
+      textTitle.value = "";
+      textContent.value = "";
+    }
+    importMsg.value = `导入任务完成（状态：${app.activeJob?.status ?? "unknown"}）`;
+  } catch (err) {
+    importErr.value = err instanceof Error ? err.message : "导入失败";
+  } finally {
+    importing.value = false;
+  }
+}
+</script>
+
+<template>
+  <section class="workspace" aria-label="知识库管理">
+    <header class="ws-header">
+      <div>
+        <h1 class="ws-title">{{ app.selectedKb ? app.selectedKb.name : "知识库管理" }}</h1>
+        <p class="ws-subtitle">
+          <template v-if="app.selectedKb">
+            <span class="tabular-nums">{{ app.selectedKb.document_count }}</span> 篇文档 ·
+            <span class="tabular-nums">{{ app.selectedKb.chunk_count }}</span> 个片段 ·
+            索引状态：{{ app.selectedKb.index_status }}
+          </template>
+          <template v-else>请先在左侧选择或创建一个知识库</template>
+        </p>
+      </div>
+      <button
+        v-if="app.selectedKb"
+        type="button"
+        class="secondary-btn"
+        @click="app.reindexSelectedKb()"
+      >
+        重建索引
+      </button>
+    </header>
+
+    <div v-if="app.selectedKb" class="ws-body">
+      <article class="card">
+        <div class="card-head">
+          <h2 class="card-title">导入知识资料</h2>
+          <div class="mode-switch" role="tablist" aria-label="导入方式">
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="importMode === 'file'"
+              class="pill-btn"
+              :class="{ active: importMode === 'file' }"
+              @click="importMode = 'file'"
+            >
+              本地路径
+            </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="importMode === 'text'"
+              class="pill-btn"
+              :class="{ active: importMode === 'text' }"
+              @click="importMode = 'text'"
+            >
+              粘贴文本
+            </button>
+          </div>
+        </div>
+
+        <form class="import-form" @submit.prevent="submitImport">
+          <div v-if="importMode === 'file'" class="field">
+            <label for="import-path">文件或文件夹绝对路径（支持 .md / .txt / .pdf）</label>
+            <input
+              id="import-path"
+              v-model="filePath"
+              type="text"
+              required
+              placeholder="/Users/.../notes"
+            />
+          </div>
+
+          <template v-else>
+            <div class="field">
+              <label for="import-text-title">资料标题</label>
+              <input
+                id="import-text-title"
+                v-model="textTitle"
+                type="text"
+                required
+                placeholder="例如：LangChain 中间件笔记"
+              />
+            </div>
+            <div class="field">
+              <label for="import-text-content">正文内容</label>
+              <textarea
+                id="import-text-content"
+                v-model="textContent"
+                rows="4"
+                required
+                placeholder="粘贴 Markdown 或纯文本内容..."
+              />
+            </div>
+          </template>
+
+          <div class="form-actions">
+            <button type="submit" class="primary-btn" :disabled="importing">
+              {{ importing ? "导入与索引中..." : "开始导入" }}
+            </button>
+            <span v-if="importMsg" class="msg-ok">{{ importMsg }}</span>
+            <span v-if="importErr" class="msg-err">{{ importErr }}</span>
+          </div>
+        </form>
+      </article>
+
+      <article class="card">
+        <div class="card-head">
+          <h2 class="card-title">文档列表</h2>
+          <span class="meta-text tabular-nums">共 {{ app.documents.length }} 篇</span>
+        </div>
+
+        <ul v-if="app.documents.length > 0" class="doc-list">
+          <li v-for="doc in app.documents" :key="doc.id">
+            <button
+              type="button"
+              class="doc-row"
+              :class="{ active: app.selectedDoc?.id === doc.id }"
+              @click="app.openDocument(doc.id)"
+            >
+              <span class="doc-title">{{ doc.title }}</span>
+              <span class="doc-type">{{ doc.file_type || "text" }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-else class="empty-state">当前知识库暂无文档，可在上方导入本地资料。</p>
+      </article>
+
+      <article v-if="app.selectedDoc" class="card">
+        <div class="card-head">
+          <h2 class="card-title">片段预览：{{ app.selectedDoc.title }}</h2>
+          <span class="meta-text tabular-nums">
+            状态：{{ app.selectedDoc.parse_status || "unknown" }} · {{ app.selectedDocChunks.length }} 个片段
+          </span>
+        </div>
+        <div class="chunk-list">
+          <div v-for="chunk in app.selectedDocChunks" :key="chunk.id" class="chunk-item">
+            <div class="chunk-meta tabular-nums">
+              <span>#{{ chunk.chunk_index }}</span>
+              <span v-if="chunk.title_path?.length">{{ chunk.title_path.join(" / ") }}</span>
+            </div>
+            <p class="chunk-content">{{ chunk.content }}</p>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+}
+
+.ws-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  padding: var(--sp-5) var(--sp-6);
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ws-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.ws-subtitle {
+  margin: var(--sp-1) 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ws-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-6);
+  padding: var(--sp-5) var(--sp-6) var(--sp-6);
+  overflow-y: auto;
+  flex: 1;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  padding: var(--sp-4);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+}
+
+.card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mode-switch {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.pill-btn {
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.pill-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.import-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.field label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.field input,
+.field textarea {
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+}
+
+.field input {
+  height: 36px;
+}
+
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.primary-btn,
+.secondary-btn {
+  height: 36px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.primary-btn {
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.primary-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondary-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+}
+
+.msg-ok {
+  font-size: 12px;
+  color: var(--status-ok-fg);
+}
+
+.msg-err {
+  font-size: 12px;
+  color: var(--status-err-fg);
+}
+
+.meta-text {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.doc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.doc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  cursor: pointer;
+  text-align: left;
+}
+
+.doc-row:hover {
+  background: var(--bg-hover);
+}
+
+.doc-row.active {
+  border-color: var(--accent);
+  background: var(--bg-active);
+}
+
+.doc-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-type {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.chunk-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.chunk-item {
+  padding: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.chunk-meta {
+  display: flex;
+  gap: var(--sp-2);
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-bottom: var(--sp-1);
+}
+
+.chunk-content {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.empty-state {
+  margin: 0;
+  padding: var(--sp-8) 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+</style>

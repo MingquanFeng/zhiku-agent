@@ -1,0 +1,117 @@
+/* zhiku-agent 全局设计 Token：4px 递减标尺 + 深浅色成对语义色板（docs/03-UI-DESIGN-SPEC.md） */
+:root {
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+
+  --font-sans: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
+
+  --bg-canvas: #f5f6f8;
+  --bg-surface: #ffffff;
+  --bg-surface-muted: #f0f2f5;
+  --bg-hover: #e9ecf1;
+  --bg-active: #e3ebfa;
+
+  --border-subtle: #e2e6ed;
+  --border-strong: #cbd2de;
+
+  --text-primary: #141821;
+  --text-secondary: #4a5366;
+  --text-muted: #687387;
+
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(37, 99, 235, 0.1);
+
+  --status-ok-bg: #e7f6ec;
+  --status-ok-fg: #166534;
+  --status-warn-bg: #fef3c7;
+  --status-warn-fg: #92400e;
+  --status-err-bg: #fee2e2;
+  --status-err-fg: #991b1b;
+
+  --transition-fast: 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  --bg-canvas: #11141a;
+  --bg-surface: #181c24;
+  --bg-surface-muted: #202632;
+  --bg-hover: #283040;
+  --bg-active: #1e3154;
+
+  --border-subtle: #2a3140;
+  --border-strong: #3b4559;
+
+  --text-primary: #edf1f7;
+  --text-secondary: #b6c0d2;
+  --text-muted: #8b96aa;
+
+  --accent: #60a5fa;
+  --accent-hover: #3b82f6;
+  --accent-text: #0b1220;
+  --accent-soft: rgba(96, 165, 250, 0.14);
+
+  --status-ok-bg: rgba(34, 197, 94, 0.16);
+  --status-ok-fg: #86efac;
+  --status-warn-bg: rgba(245, 158, 11, 0.18);
+  --status-warn-fg: #fcd34d;
+  --status-err-bg: rgba(239, 68, 68, 0.18);
+  --status-err-fg: #fca5a5;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-primary);
+  background-color: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

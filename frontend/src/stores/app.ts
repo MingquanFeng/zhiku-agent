@@ -1,8 +1,234 @@
 import { defineStore } from "pinia";
+import { api } from "../services/api";
+import type {
+  ChunkItem,
+  CitationBrief,
+  CitationDetail,
+  DocumentDetail,
+  DocumentItem,
+  IngestionJob,
+  KnowledgeBase,
+  RunResult,
+} from "../types/api";
+
+export type WorkspaceTab = "chat" | "knowledge";
+export type ThemeMode = "light" | "dark";
+
+export interface ChatTurn {
+  id: string;
+  query: string;
+  run: RunResult | null;
+  pending: boolean;
+  error: string | null;
+}
 
 /** 全局应用状态（M-18：状态由 Pinia 管理）。 */
 export const useAppStore = defineStore("app", {
   state: () => ({
     backendBase: "http://127.0.0.1:8000",
+    backendOnline: false,
+    theme: "light" as ThemeMode,
+    activeTab: "chat" as WorkspaceTab,
+    rightPanelOpen: true,
+
+    knowledgeBases: [] as KnowledgeBase[],
+    selectedKbId: null as number | null,
+    documents: [] as DocumentItem[],
+    selectedDoc: null as DocumentDetail | null,
+    selectedDocChunks: [] as ChunkItem[],
+
+    activeJob: null as IngestionJob | null,
+    sessionId: null as number | null,
+    chatTurns: [] as ChatTurn[],
+    selectedCitation: null as CitationDetail | null,
+    citationLoading: false,
+
+    loadingKbs: false,
+    loadingDocs: false,
+    errorBanner: null as string | null,
   }),
+
+  getters: {
+    selectedKb(state): KnowledgeBase | null {
+      return state.knowledgeBases.find((k) => k.id === state.selectedKbId) ?? null;
+    },
+  },
+
+  actions: {
+    initTheme() {
+      const saved = localStorage.getItem("zhiku-theme");
+      if (saved === "light" || saved === "dark") {
+        this.theme = saved;
+      } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+        this.theme = "dark";
+      }
+      document.documentElement.dataset.theme = this.theme;
+    },
+
+    toggleTheme() {
+      this.theme = this.theme === "light" ? "dark" : "light";
+      localStorage.setItem("zhiku-theme", this.theme);
+      document.documentElement.dataset.theme = this.theme;
+    },
+
+    async bootstrap() {
+      try {
+        await api.getHealth();
+        this.backendOnline = true;
+        await this.fetchKnowledgeBases();
+      } catch (err) {
+        this.backendOnline = false;
+        this.errorBanner = err instanceof Error ? err.message : "无法连接本地后端服务";
+      }
+    },
+
+    async fetchKnowledgeBases() {
+      this.loadingKbs = true;
+      try {
+        this.knowledgeBases = await api.listKnowledgeBases();
+        if (this.selectedKbId === null && this.knowledgeBases.length > 0) {
+          await this.selectKb(this.knowledgeBases[0].id);
+        } else if (this.selectedKbId !== null) {
+          await this.fetchDocuments(this.selectedKbId);
+        }
+      } catch (err) {
+        this.errorBanner = err instanceof Error ? err.message : "加载知识库失败";
+      } finally {
+        this.loadingKbs = false;
+      }
+    },
+
+    async selectKb(kbId: number) {
+      this.selectedKbId = kbId;
+      this.selectedDoc = null;
+      this.selectedDocChunks = [];
+      await this.fetchDocuments(kbId);
+    },
+
+    async createKb(name: string, description: string) {
+      const kb = await api.createKnowledgeBase({
+        name: name.trim(),
+        description: description.trim() || null,
+      });
+      await this.fetchKnowledgeBases();
+      await this.selectKb(kb.id);
+      return kb;
+    },
+
+    async fetchDocuments(kbId: number) {
+      this.loadingDocs = true;
+      try {
+        this.documents = await api.listDocuments(kbId);
+      } catch (err) {
+        this.errorBanner = err instanceof Error ? err.message : "加载文档列表失败";
+      } finally {
+        this.loadingDocs = false;
+      }
+    },
+
+    async openDocument(docId: number) {
+      this.selectedDoc = await api.getDocument(docId);
+      this.selectedDocChunks = await api.listChunks(docId);
+    },
+
+    async importPathOrText(payload: {
+      filePath?: string;
+      textTitle?: string;
+      textContent?: string;
+    }) {
+      if (this.selectedKbId === null) {
+        throw new Error("请先选择或创建一个知识库");
+      }
+      const accepted = await api.importDocuments({
+        knowledge_base_id: this.selectedKbId,
+        files: payload.filePath ? [{ path: payload.filePath.trim(), mode: "reference" }] : [],
+        texts:
+          payload.textTitle && payload.textContent
+            ? [{ title: payload.textTitle.trim(), content: payload.textContent.trim() }]
+            : [],
+      });
+      await this.pollJob(accepted.job_id);
+    },
+
+    async pollJob(jobId: number) {
+      for (let i = 0; i < 30; i += 1) {
+        const job = await api.getIngestionJob(jobId);
+        this.activeJob = job;
+        if (job.status === "completed" || job.status === "failed" || job.status === "partial_failed") {
+          if (job.status !== "failed" && this.selectedKbId !== null) {
+            await this.reindexSelectedKb();
+          } else {
+            await this.fetchKnowledgeBases();
+          }
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 500));
+      }
+    },
+
+    async reindexSelectedKb() {
+      if (this.selectedKbId === null) return;
+      const kbId = this.selectedKbId;
+      await api.reindexKnowledgeBase(kbId);
+      for (let i = 0; i < 20; i += 1) {
+        await this.fetchKnowledgeBases();
+        const kb = this.knowledgeBases.find((k) => k.id === kbId);
+        if (!kb || kb.index_status === "indexed" || kb.index_status === "failed") {
+          return;
+        }
+        await new Promise((r) => setTimeout(r, 300));
+      }
+    },
+
+    async askQuestion(query: string) {
+      if (this.selectedKbId === null) {
+        this.errorBanner = "请先在左侧选择至少一个知识库";
+        return;
+      }
+      const turn: ChatTurn = {
+        id: `${Date.now()}`,
+        query,
+        run: null,
+        pending: true,
+        error: null,
+      };
+      this.chatTurns.push(turn);
+      const target = this.chatTurns[this.chatTurns.length - 1];
+      try {
+        const res = await api.createRun({
+          query,
+          knowledge_base_ids: [this.selectedKbId],
+          session_id: this.sessionId,
+          mode: "qa",
+        });
+        target.run = res;
+        this.sessionId = res.session_id;
+        if (res.citations.length > 0) {
+          await this.inspectCitation(res.citations[0]);
+        }
+      } catch (err) {
+        target.error = err instanceof Error ? err.message : "问答请求失败";
+      } finally {
+        target.pending = false;
+      }
+    },
+
+    async inspectCitation(brief: CitationBrief) {
+      this.rightPanelOpen = true;
+      this.citationLoading = true;
+      try {
+        this.selectedCitation = await api.getCitation(brief.id);
+      } catch (err) {
+        this.errorBanner = err instanceof Error ? err.message : "加载引用原文失败";
+      } finally {
+        this.citationLoading = false;
+      }
+    },
+
+    resetChat() {
+      this.sessionId = null;
+      this.chatTurns = [];
+      this.selectedCitation = null;
+    },
+  },
 });
