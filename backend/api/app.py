@@ -7,7 +7,7 @@
 
 from fastapi import FastAPI
 
-from backend.api.routes import documents, knowledge_bases, retrieval
+from backend.api.routes import citations, documents, knowledge_bases, retrieval, runs
 
 app = FastAPI(
     title="zhiku-agent API",
@@ -18,6 +18,8 @@ app = FastAPI(
 app.include_router(knowledge_bases.router)
 app.include_router(documents.router)
 app.include_router(retrieval.router)
+app.include_router(runs.router)
+app.include_router(citations.router)
 
 
 @app.get("/api/v1/health")

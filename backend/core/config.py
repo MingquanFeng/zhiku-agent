@@ -16,6 +16,17 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///zhiku.db"
     data_dir: Path = Path("data")
 
+    # LLM 网关配置（默认 local 离线模式，配置 openai 即走兼容接口）
+    llm_provider: str = "local"  # local | openai
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout_seconds: float = 30.0
+
+    # Agent 运行时护栏（M-07/M-10）
+    agent_max_steps: int = 4
+    context_token_budget: int = 6000
+
 
 def get_settings() -> Settings:
     """读取当前生效配置（不缓存，确保测试与运行期环境变量切换即时生效）。"""
