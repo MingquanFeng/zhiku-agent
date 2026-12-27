@@ -3,10 +3,11 @@ import { ref } from "vue";
 import { useAppStore } from "../stores/app";
 
 const app = useAppStore();
-const importMode = ref<"file" | "text">("file");
+const importMode = ref<"file" | "text" | "url">("file");
 const filePath = ref("");
 const textTitle = ref("");
 const textContent = ref("");
+const webUrl = ref("");
 const importing = ref(false);
 const importMsg = ref<string | null>(null);
 const importErr = ref<string | null>(null);
@@ -38,6 +39,9 @@ async function submitImport() {
     if (importMode.value === "file") {
       await app.importPathOrText({ filePath: filePath.value });
       filePath.value = "";
+    } else if (importMode.value === "url") {
+      await app.importPathOrText({ webUrl: webUrl.value });
+      webUrl.value = "";
     } else {
       await app.importPathOrText({
         textTitle: textTitle.value,
@@ -121,6 +125,16 @@ async function submitImport() {
             >
               粘贴文本
             </button>
+            <button
+              type="button"
+              role="tab"
+              :aria-selected="importMode === 'url'"
+              class="pill-btn"
+              :class="{ active: importMode === 'url' }"
+              @click="importMode = 'url'"
+            >
+              网页链接
+            </button>
           </div>
         </div>
 
@@ -133,6 +147,17 @@ async function submitImport() {
               type="text"
               required
               placeholder="/Users/.../notes"
+            />
+          </div>
+
+          <div v-else-if="importMode === 'url'" class="field">
+            <label for="import-url">网页地址（仅支持 http:// 或 https://）</label>
+            <input
+              id="import-url"
+              v-model="webUrl"
+              type="url"
+              required
+              placeholder="https://example.com/article"
             />
           </div>
 

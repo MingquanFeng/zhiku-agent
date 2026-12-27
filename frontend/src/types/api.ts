@@ -57,6 +57,7 @@ export interface ImportRequest {
   knowledge_base_id: number;
   files?: Array<{ path: string; mode: "reference" | "managed" }>;
   texts?: Array<{ title: string; content: string }>;
+  urls?: Array<{ url: string }>;
 }
 
 export interface ImportAccepted {
@@ -234,6 +235,27 @@ export interface LearningPlan {
   created_at: string;
   items: LearningItem[];
   cards: ReviewCard[];
+}
+
+export interface GraphNode {
+  id: number;
+  name: string;
+  node_type: string;
+  source_document_id: number | null;
+}
+
+export interface GraphEdge {
+  id: number;
+  source_node_id: number;
+  target_node_id: number;
+  relation_type: string;
+  status: "suggested" | "confirmed";
+}
+
+export interface KnowledgeGraphData {
+  knowledge_base_id: number;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
 }
 
 export interface CitationDetail {

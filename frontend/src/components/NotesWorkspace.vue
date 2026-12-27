@@ -10,7 +10,13 @@ const content = ref("");
 const tagsInput = ref("");
 const filterOrigin = ref("");
 const filterTag = ref("");
+const graphQuery = ref("");
 const saveErr = ref<string | null>(null);
+
+function nodeName(nodeId: number): string {
+  const n = app.knowledgeGraph?.nodes.find((x) => x.id === nodeId);
+  return n ? n.name : `#${nodeId}`;
+}
 
 const ORIGIN_LABELS: Record<NoteOriginType, string> = {
   user_note: "用户笔记",
@@ -130,6 +136,50 @@ async function submitNewNote() {
         </article>
       </div>
       <p v-else class="empty-state">暂无知识笔记，可在问答中点击「存为知识笔记」或右上角新建。</p>
+
+      <article v-if="app.selectedKb" class="card">
+        <div class="note-head">
+          <h2 class="card-title">知识图谱（概念与关联）</h2>
+          <button type="button" class="secondary-btn" @click="app.buildKnowledgeGraph()">
+            构建 / 刷新图谱
+          </button>
+        </div>
+        <div class="filter-bar">
+          <div class="filter-field">
+            <label for="graph-search">搜索节点</label>
+            <input
+              id="graph-search"
+              v-model="graphQuery"
+              type="text"
+              placeholder="输入概念或文档名回车"
+              @keyup.enter="app.fetchKnowledgeGraph(graphQuery)"
+            />
+          </div>
+        </div>
+        <template v-if="app.knowledgeGraph">
+          <div class="tag-row">
+            <span v-for="n in app.knowledgeGraph.nodes" :key="n.id" class="tag-chip">
+              [{{ n.node_type }}] {{ n.name }}
+            </span>
+          </div>
+          <ul v-if="app.knowledgeGraph.edges.length > 0" class="edge-list">
+            <li v-for="e in app.knowledgeGraph.edges" :key="e.id" class="edge-row">
+              <span>
+                {{ nodeName(e.source_node_id) }} —<em>{{ e.relation_type }}</em>→ {{ nodeName(e.target_node_id) }}
+              </span>
+              <button
+                v-if="e.status === 'suggested'"
+                type="button"
+                class="secondary-btn"
+                @click="app.confirmGraphEdge(e.id)"
+              >
+                确认关联
+              </button>
+              <span v-else class="origin-badge">已确认</span>
+            </li>
+          </ul>
+        </template>
+      </article>
     </div>
   </section>
 </template>
@@ -325,5 +375,36 @@ async function submitNewNote() {
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
+}
+
+.secondary-btn {
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.edge-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.edge-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-size: 13px;
 }
 </style>

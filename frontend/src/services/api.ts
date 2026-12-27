@@ -16,6 +16,7 @@ import type {
   KbHealthReport,
   KnowledgeBase,
   KnowledgeBaseCreate,
+  KnowledgeGraphData,
   LearningPlan,
   MemoryItem,
   MemoryType,
@@ -188,5 +189,21 @@ export const api = {
     request<ReviewCard>(`/api/v1/learning/cards/${cardId}/review`, {
       method: "POST",
       body: JSON.stringify({ correct }),
+    }),
+
+  getGraph: (kbId: number, query?: string) => {
+    const params = new URLSearchParams({ knowledge_base_id: String(kbId) });
+    if (query) params.set("query", query);
+    return request<KnowledgeGraphData>(`/api/v1/graph?${params.toString()}`);
+  },
+  buildGraph: (kbId: number) =>
+    request<KnowledgeGraphData>("/api/v1/graph/build", {
+      method: "POST",
+      body: JSON.stringify({ knowledge_base_id: kbId }),
+    }),
+  confirmEdge: (edgeId: number) =>
+    request<{ id: number; status: string }>(`/api/v1/graph/edges/${edgeId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ status: "confirmed" }),
     }),
 };

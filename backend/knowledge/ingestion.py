@@ -7,9 +7,13 @@
 """
 
 import hashlib
+import re
 import shutil
+import urllib.request
 from collections.abc import Callable
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -34,7 +38,13 @@ def managed_root() -> Path:
     return get_settings().data_dir / "managed"
 
 
-def create_job(db: Session, kb_id: int, file_items: list[dict], text_items: list[dict]):
+def create_job(
+    db: Session,
+    kb_id: int,
+    file_items: list[dict],
+    text_items: list[dict],
+    url_items: list[dict] | None = None,
+):
     """创建导入任务及子项。"""
     job = IngestionJob(knowledge_base_id=kb_id, status="pending")
     db.add(job)
@@ -60,6 +70,20 @@ def create_job(db: Session, kb_id: int, file_items: list[dict], text_items: list
                 file_name=f"{spec['title']}.txt",
                 mode="reference",
                 content=spec["content"],
+                status="pending",
+            )
+        )
+    for spec in url_items or []:
+        url = spec["url"].strip()
+        parsed = urlparse(url)
+        host = parsed.netloc or "web"
+        db.add(
+            IngestionJobItem(
+                job_id=job.id,
+                source_type="url",
+                source_uri=url,
+                file_name=f"{host}.md",
+                mode="reference",
                 status="pending",
             )
         )
@@ -182,11 +206,79 @@ def _process_item(db: Session, job: IngestionJob, item: IngestionJobItem) -> Non
         _refresh_kb_counts(db, job.knowledge_base_id)
 
 
+class _HTMLToMarkdownParser(HTMLParser):
+    """标准库轻量 HTML 正文提取器，保留标题层级并过滤脚本样式。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._skip_depth = 0
+        self._in_title = False
+        self.title = ""
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:  # noqa: ANN001
+        t = tag.lower()
+        if t in {"script", "style", "noscript"}:
+            self._skip_depth += 1
+        elif t == "title":
+            self._in_title = True
+        elif self._skip_depth == 0:
+            if t in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+                self._parts.append(f"\n{'#' * int(t[1])} ")
+            elif t in {"p", "div", "section", "article", "li", "br", "tr"}:
+                self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = tag.lower()
+        if t in {"script", "style", "noscript"} and self._skip_depth > 0:
+            self._skip_depth -= 1
+        elif t == "title":
+            self._in_title = False
+        elif self._skip_depth == 0 and t in {"h1", "h2", "h3", "h4", "h5", "h6", "p"}:
+            self._parts.append("\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._in_title:
+            self.title += data
+        elif self._skip_depth == 0:
+            self._parts.append(data)
+
+    def to_markdown(self) -> tuple[str, str]:
+        title = re.sub(r"\s+", " ", self.title).strip()
+        raw = "".join(self._parts)
+        lines = [ln.strip() for ln in raw.splitlines()]
+        text = "\n".join(ln for ln in lines if ln)
+        return title, text
+
+
+def _fetch_url_markdown(url: str) -> tuple[bytes, str]:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError(f"unsupported url scheme: {parsed.scheme}")
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "zhiku-agent/0.1 (local-knowledge-importer)"},
+    )
+    with urllib.request.urlopen(req, timeout=15.0) as resp:
+        raw_bytes = resp.read(2 * 1024 * 1024)
+    html = raw_bytes.decode("utf-8", errors="replace")
+    extractor = _HTMLToMarkdownParser()
+    extractor.feed(html)
+    title, body = extractor.to_markdown()
+    if not body:
+        raise ValueError(f"empty web page content: {url}")
+    safe_title = re.sub(r'[\\/:*?"<>|]+', "_", title or parsed.netloc or "webpage")[:80]
+    md = f"# {title or safe_title}\n\n来源：{url}\n\n{body}\n"
+    return md.encode("utf-8"), f"{safe_title}.md"
+
+
 def _load_source(item: IngestionJobItem) -> tuple[bytes, str]:
     if item.source_type == "paste":
         if item.content is None:
             raise ValueError(f"paste content missing: {item.source_uri}")
         return item.content.encode("utf-8"), item.file_name or "paste.txt"
+    if item.source_type == "url":
+        return _fetch_url_markdown(item.source_uri)
     if item.source_type == "file":
         path = item.source_uri.removeprefix("file://")
         file = Path(path)

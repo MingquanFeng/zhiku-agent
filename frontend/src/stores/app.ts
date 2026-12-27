@@ -12,6 +12,7 @@ import type {
   IngestionJob,
   KbHealthReport,
   KnowledgeBase,
+  KnowledgeGraphData,
   LearningPlan,
   MemoryItem,
   MemoryType,
@@ -63,6 +64,7 @@ export const useAppStore = defineStore("app", {
     notes: [] as NoteItem[],
     memories: [] as MemoryItem[],
     learningPlans: [] as LearningPlan[],
+    knowledgeGraph: null as KnowledgeGraphData | null,
 
     loadingKbs: false,
     loadingDocs: false,
@@ -192,6 +194,7 @@ export const useAppStore = defineStore("app", {
       filePath?: string;
       textTitle?: string;
       textContent?: string;
+      webUrl?: string;
     }) {
       if (this.selectedKbId === null) {
         throw new Error("请先选择或创建一个知识库");
@@ -203,6 +206,7 @@ export const useAppStore = defineStore("app", {
           payload.textTitle && payload.textContent
             ? [{ title: payload.textTitle.trim(), content: payload.textContent.trim() }]
             : [],
+        urls: payload.webUrl ? [{ url: payload.webUrl.trim() }] : [],
       });
       await this.pollJob(accepted.job_id);
     },
@@ -386,6 +390,21 @@ export const useAppStore = defineStore("app", {
     async submitCardReview(cardId: number, correct: boolean) {
       await api.reviewCard(cardId, correct);
       await this.fetchLearningPlans();
+    },
+
+    async buildKnowledgeGraph() {
+      if (this.selectedKbId === null) return;
+      this.knowledgeGraph = await api.buildGraph(this.selectedKbId);
+    },
+
+    async fetchKnowledgeGraph(query?: string) {
+      if (this.selectedKbId === null) return;
+      this.knowledgeGraph = await api.getGraph(this.selectedKbId, query);
+    },
+
+    async confirmGraphEdge(edgeId: number) {
+      await api.confirmEdge(edgeId);
+      await this.fetchKnowledgeGraph();
     },
   },
 });

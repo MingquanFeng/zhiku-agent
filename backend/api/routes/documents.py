@@ -34,15 +34,20 @@ class TextSource(BaseModel):
     content: str = Field(min_length=1)
 
 
+class UrlSource(BaseModel):
+    url: str = Field(min_length=8, max_length=2048, pattern=r"^https?://.+")
+
+
 class ImportRequest(BaseModel):
     knowledge_base_id: int
     files: list[FileSource] = Field(default_factory=list)
     texts: list[TextSource] = Field(default_factory=list)
+    urls: list[UrlSource] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _require_source(self) -> "ImportRequest":
-        if not self.files and not self.texts:
-            raise ValueError("at least one file or text source is required")
+        if not self.files and not self.texts and not self.urls:
+            raise ValueError("at least one file, text, or url source is required")
         return self
 
 
@@ -140,8 +145,11 @@ def import_documents(
         )
 
     job = ingestion.create_job(
-        db, payload.knowledge_base_id, file_items,
+        db,
+        payload.knowledge_base_id,
+        file_items,
         [t.model_dump() for t in payload.texts],
+        [u.model_dump() for u in payload.urls],
     )
     background.add_task(ingestion.process_job, job.id, factory)
     return ImportAccepted(job_id=job.id, item_count=len(job.items))

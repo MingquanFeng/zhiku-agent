@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from backend.api.routes import (
     citations,
     documents,
+    graph,
     knowledge_bases,
     learning,
     memories,
@@ -43,6 +44,7 @@ app.include_router(settings.router)
 app.include_router(notes.router)
 app.include_router(memories.router)
 app.include_router(learning.router)
+app.include_router(graph.router)
 
 
 @app.get("/api/v1/health")
