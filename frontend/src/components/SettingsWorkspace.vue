@@ -10,6 +10,17 @@ const saveErr = ref<string | null>(null);
 const memType = ref<MemoryType>("user");
 const memKey = ref("");
 const memContent = ref("");
+const evalStrategy = ref<"hybrid" | "keyword" | "vector">("hybrid");
+const evalRunning = ref(false);
+
+async function triggerEval() {
+  evalRunning.value = true;
+  try {
+    await app.runKbEvaluation(evalStrategy.value);
+  } finally {
+    evalRunning.value = false;
+  }
+}
 
 async function submitMemory() {
   if (!memKey.value.trim() || !memContent.value.trim()) return;
@@ -44,6 +55,9 @@ function syncFromStore() {
 onMounted(async () => {
   if (!app.settings && app.backendOnline) {
     await app.fetchSettings();
+  }
+  if (app.backendOnline && app.selectedKbId !== null) {
+    await app.fetchEvalRuns();
   }
   syncFromStore();
 });
@@ -175,6 +189,40 @@ async function submit() {
                 {{ m.enabled ? "已启用" : "已停用" }}
               </button>
               <button type="button" class="secondary-btn" @click="app.deleteMemory(m.id)">删除</button>
+            </div>
+          </li>
+        </ul>
+      </article>
+
+      <article v-if="app.selectedKb" class="card">
+        <h2 class="card-title">开发者评估基准（M-17）</h2>
+        <div class="fields-grid">
+          <div class="field">
+            <label for="eval-strategy">检索策略</label>
+            <select id="eval-strategy" v-model="evalStrategy">
+              <option value="hybrid">hybrid（混合检索 + 重排序）</option>
+              <option value="keyword">keyword（FTS5 关键词）</option>
+              <option value="vector">vector（语义向量）</option>
+            </select>
+          </div>
+          <div class="field eval-btn-wrap">
+            <button type="button" class="secondary-btn" :disabled="evalRunning" @click="triggerEval">
+              {{ evalRunning ? "评估中..." : "运行回归评估" }}
+            </button>
+          </div>
+        </div>
+        <ul v-if="app.evalRuns.length > 0" class="mem-list">
+          <li v-for="ev in app.evalRuns.slice(0, 5)" :key="ev.id" class="mem-row tabular-nums">
+            <div>
+              <strong>{{ ev.strategy }}</strong>（{{ ev.model_name }} / {{ ev.chunk_strategy }}）·
+              通过 {{ ev.passed_cases }}/{{ ev.total_cases }}
+            </div>
+            <div class="eval-metrics">
+              <span>Hit@5 {{ (ev.hit_rate_at_5 * 100).toFixed(0) }}%</span>
+              <span>MRR {{ ev.mrr.toFixed(2) }}</span>
+              <span>引用 {{ (ev.citation_validity * 100).toFixed(0) }}%</span>
+              <span>拒答 {{ (ev.abstention_accuracy * 100).toFixed(0) }}%</span>
+              <span>{{ ev.avg_latency_ms }}ms</span>
             </div>
           </li>
         </ul>
@@ -388,5 +436,17 @@ async function submit() {
   display: flex;
   gap: var(--sp-2);
   flex-shrink: 0;
+}
+
+.eval-btn-wrap {
+  justify-content: flex-end;
+}
+
+.eval-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+  font-size: 12px;
+  color: var(--text-secondary);
 }
 </style>

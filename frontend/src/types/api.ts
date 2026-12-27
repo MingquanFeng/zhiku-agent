@@ -258,6 +258,22 @@ export interface KnowledgeGraphData {
   edges: GraphEdge[];
 }
 
+export interface EvalRunItem {
+  id: number;
+  knowledge_base_id: number;
+  strategy: string;
+  model_name: string;
+  chunk_strategy: string;
+  total_cases: number;
+  passed_cases: number;
+  hit_rate_at_5: number;
+  mrr: number;
+  citation_validity: number;
+  abstention_accuracy: number;
+  avg_latency_ms: number;
+  created_at: string;
+}
+
 export interface CitationDetail {
   id: number;
   run_id: number;

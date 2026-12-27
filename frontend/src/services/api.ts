@@ -9,6 +9,7 @@ import type {
   DocumentDetail,
   DocumentItem,
   DocumentVersionItem,
+  EvalRunItem,
   Health,
   ImportAccepted,
   ImportRequest,
@@ -206,4 +207,12 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status: "confirmed" }),
     }),
+
+  runEvaluation: (kbId: number, strategy: "hybrid" | "keyword" | "vector") =>
+    request<EvalRunItem>("/api/v1/evaluations/run", {
+      method: "POST",
+      body: JSON.stringify({ knowledge_base_id: kbId, strategy }),
+    }),
+  listEvalRuns: (kbId: number) =>
+    request<EvalRunItem[]>(`/api/v1/evaluations/runs?knowledge_base_id=${kbId}`),
 };

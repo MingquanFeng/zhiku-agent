@@ -53,14 +53,14 @@ modules:
     verify: "uv run pytest backend/tests/test_health.py backend/tests/test_chunks_api.py -q"
 
   - path: backend/evaluation/
-    role: 检索质量、回答质量与 Agent 任务自动化评估系统
-    public_entry: backend/evaluation/
+    role: 检索质量、回答质量与 Agent 任务自动化评估系统（M-17）
+    public_entry: backend/evaluation/runner.py
     forbidden_imports:
       - backend/api/
       - frontend/
     invariants:
       - 调整检索/分块/Agent 策略后必须跑评估对比，严禁为过关而降低评估标准
-    verify: "uv run pytest -q"
+    verify: "uv run pytest backend/tests/test_evaluation.py -q"
 
   - path: backend/notes/
     role: 知识整理与知识笔记沉淀模块（M-11）

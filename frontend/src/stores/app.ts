@@ -9,6 +9,7 @@ import type {
   DocumentDetail,
   DocumentItem,
   DocumentVersionItem,
+  EvalRunItem,
   IngestionJob,
   KbHealthReport,
   KnowledgeBase,
@@ -65,6 +66,7 @@ export const useAppStore = defineStore("app", {
     memories: [] as MemoryItem[],
     learningPlans: [] as LearningPlan[],
     knowledgeGraph: null as KnowledgeGraphData | null,
+    evalRuns: [] as EvalRunItem[],
 
     loadingKbs: false,
     loadingDocs: false,
@@ -405,6 +407,18 @@ export const useAppStore = defineStore("app", {
     async confirmGraphEdge(edgeId: number) {
       await api.confirmEdge(edgeId);
       await this.fetchKnowledgeGraph();
+    },
+
+    async fetchEvalRuns() {
+      if (this.selectedKbId === null) return;
+      this.evalRuns = await api.listEvalRuns(this.selectedKbId);
+    },
+
+    async runKbEvaluation(strategy: "hybrid" | "keyword" | "vector") {
+      if (this.selectedKbId === null) return null;
+      const run = await api.runEvaluation(this.selectedKbId, strategy);
+      await this.fetchEvalRuns();
+      return run;
     },
   },
 });
