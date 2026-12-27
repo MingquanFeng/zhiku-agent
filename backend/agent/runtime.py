@@ -23,9 +23,9 @@ from backend.agent.models import (
 )
 from backend.agent.prompts import QA_SYSTEM_PROMPT
 from backend.agent.tools import KnowledgeToolbox
-from backend.core.config import get_settings
+from backend.core.config import apply_runtime_overrides, get_settings
 from backend.core.llm import LLMClient, get_llm_client
-from backend.knowledge.models import KnowledgeBase, utcnow
+from backend.knowledge.models import KnowledgeBase, Setting, utcnow
 from backend.knowledge.retrieval import KnowledgeBaseNotFoundError, RetrievalHit
 
 
@@ -112,7 +112,12 @@ def execute_qa_run(
     llm_client: LLMClient | None = None,
 ) -> RunResult:
     """执行一次 Knowledge Agent 问答任务并持久化全链路状态。"""
-    settings = get_settings()
+    override_row = db.execute(
+        select(Setting).where(Setting.key == "runtime_overrides")
+    ).scalar_one_or_none()
+    settings = apply_runtime_overrides(
+        get_settings(), override_row.value if override_row else None
+    )
     _validate_kbs(db, knowledge_base_ids)
 
     if session_id is not None:

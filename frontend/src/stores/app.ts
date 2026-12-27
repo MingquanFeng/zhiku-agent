@@ -1,6 +1,8 @@
 import { defineStore } from "pinia";
 import { api } from "../services/api";
 import type {
+  AppSettings,
+  AppSettingsUpdate,
   ChunkItem,
   CitationBrief,
   CitationDetail,
@@ -12,7 +14,7 @@ import type {
   RunResult,
 } from "../types/api";
 
-export type WorkspaceTab = "chat" | "knowledge";
+export type WorkspaceTab = "chat" | "knowledge" | "settings";
 export type ThemeMode = "light" | "dark";
 
 export interface ChatTurn {
@@ -45,6 +47,7 @@ export const useAppStore = defineStore("app", {
     activeAbortController: null as AbortController | null,
     selectedCitation: null as CitationDetail | null,
     citationLoading: false,
+    settings: null as AppSettings | null,
 
     loadingKbs: false,
     loadingDocs: false,
@@ -78,7 +81,7 @@ export const useAppStore = defineStore("app", {
       try {
         await api.getHealth();
         this.backendOnline = true;
-        await this.fetchKnowledgeBases();
+        await Promise.all([this.fetchKnowledgeBases(), this.fetchSettings()]);
       } catch (err) {
         this.backendOnline = false;
         this.errorBanner = err instanceof Error ? err.message : "无法连接本地后端服务";
@@ -254,6 +257,15 @@ export const useAppStore = defineStore("app", {
       this.sessionId = null;
       this.chatTurns = [];
       this.selectedCitation = null;
+    },
+
+    async fetchSettings() {
+      this.settings = await api.getSettings();
+    },
+
+    async saveSettings(payload: AppSettingsUpdate) {
+      this.settings = await api.updateSettings(payload);
+      return this.settings;
     },
   },
 });

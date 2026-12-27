@@ -114,6 +114,21 @@ export interface RunEvent {
   payload: Record<string, unknown>;
 }
 
+export interface AppSettings {
+  llm_provider: "local" | "openai";
+  llm_base_url: string;
+  llm_model: string;
+  llm_timeout_seconds: number;
+  agent_max_steps: number;
+  context_token_budget: number;
+  data_dir: string;
+  has_api_key: boolean;
+}
+
+export type AppSettingsUpdate = Partial<
+  Omit<AppSettings, "data_dir" | "has_api_key">
+>;
+
 export interface CitationDetail {
   id: number;
   run_id: number;

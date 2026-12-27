@@ -2,6 +2,8 @@
 
 import { useAppStore } from "../stores/app";
 import type {
+  AppSettings,
+  AppSettingsUpdate,
   ChunkItem,
   CitationDetail,
   DocumentDetail,
@@ -99,4 +101,11 @@ export const api = {
 
   getCitation: (citationId: number) =>
     request<CitationDetail>(`/api/v1/citations/${citationId}`),
+
+  getSettings: () => request<AppSettings>("/api/v1/settings"),
+  updateSettings: (payload: AppSettingsUpdate) =>
+    request<AppSettings>("/api/v1/settings", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
 };

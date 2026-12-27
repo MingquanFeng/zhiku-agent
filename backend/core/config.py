@@ -31,3 +31,19 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """读取当前生效配置（不缓存，确保测试与运行期环境变量切换即时生效）。"""
     return Settings()
+
+
+def apply_runtime_overrides(settings: Settings, overrides: dict | None) -> Settings:
+    """将数据库中的非敏感运行期覆盖项合并到 Settings（不覆盖密钥字段）。"""
+    if not overrides:
+        return settings
+    allowed = {
+        "llm_provider",
+        "llm_base_url",
+        "llm_model",
+        "llm_timeout_seconds",
+        "agent_max_steps",
+        "context_token_budget",
+    }
+    filtered = {k: v for k, v in overrides.items() if k in allowed and v is not None}
+    return settings.model_copy(update=filtered) if filtered else settings
