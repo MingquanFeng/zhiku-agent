@@ -1,0 +1,74 @@
+# 模块职责地图（Module Map）
+# 规则：Agent 修改代码前必须先核对此文件；新增顶层目录或核心子模块时必须同步更新本文件。
+
+project:
+  name: "zhiku-agent"
+  stack: "Python >= 3.12 (uv) + FastAPI + SQLAlchemy + SQLite/sqlite-vec + Tauri 2 + Vue 3"
+  summary: "个人知识库 Agent（模块化单体）：本地优先的文档导入、解析分块、向量/全文索引、检索问答与深度研究。"
+
+modules:
+  - path: backend/core/
+    role: 全局唯一配置出口（Single Source of Truth）、数据库连接/迁移、LLM 网关、安全与可观测
+    public_entry: backend/core/config.py
+    forbidden_imports:
+      - backend/api/
+      - backend/agent/
+      - frontend/
+    invariants:
+      - 业务代码禁止直接散落读取 os.environ，统一走配置模块；配置优先级为 CLI/显式覆盖 > 环境变量 > .env > 默认值
+      - 业务逻辑通过统一模型/存储接口接入，不绑定单一 LLM 或向量库供应商
+    verify: "uv run pytest backend/tests/test_config.py -q"
+
+  - path: backend/knowledge/
+    role: 知识库核心业务与 RAG 全链路（导入、解析、清洗分块、Embedding 索引、混合检索与重排序）
+    public_entry: backend/knowledge/service.py
+    forbidden_imports:
+      - backend/api/
+      - frontend/
+    invariants:
+      - 所有知识片段必须保留真实来源定位元数据（chunk_id / document_version_id）
+      - 不同 Embedding 模型向量严格版本隔离，重排序不可用时自动降级为混合检索结果
+      - 导入/索引长任务必须支持进度追踪、取消与版本安全回滚，不破坏原始文件
+    verify: "uv run pytest backend/tests/test_knowledge_bases.py backend/tests/test_import.py backend/tests/test_chunking.py backend/tests/test_indexing.py backend/tests/test_retrieval.py -q"
+
+  - path: backend/agent/
+    role: Agent 核心运行时、Prompt、工具注册、上下文工程与来源引用绑定
+    public_entry: backend/agent/runtime.py
+    forbidden_imports:
+      - frontend/
+    invariants:
+      - 严禁 Agent 直接操作数据库内部表结构，必须通过 knowledge/tools 服务接口访问
+      - 执行链必须硬编码 max_steps、单步/总超时与 Token 预算，不可逆操作必须经过 HITL 审批
+      - 所有导出工具必须在权限/风险表中登记；引用必须绑定真实存在的 chunk_id 与定位元数据，严禁虚构出处
+    verify: "uv run pytest backend/tests/test_agent_qa.py -q"
+
+  - path: backend/api/
+    role: FastAPI REST/SSE 应用服务层（路由分发、参数校验、事件推送）
+    public_entry: backend/api/app.py
+    forbidden_imports:
+      - frontend/
+    invariants:
+      - 本地服务默认仅监听回环地址，不向公网开放；所有请求经参数校验与权限隔离
+      - 修改 backend/knowledge/models.py 后必须同步生成并验证 Alembic 迁移
+    verify: "uv run pytest backend/tests/test_health.py backend/tests/test_chunks_api.py -q"
+
+  - path: backend/evaluation/
+    role: 检索质量、回答质量与 Agent 任务自动化评估系统
+    public_entry: backend/evaluation/
+    forbidden_imports:
+      - backend/api/
+      - frontend/
+    invariants:
+      - 调整检索/分块/Agent 策略后必须跑评估对比，严禁为过关而降低评估标准
+    verify: "uv run pytest -q"
+
+  - path: frontend/
+    role: Tauri 2 + Vue 3 + Pinia + Vue Router 桌面客户端交互层
+    public_entry: frontend/src/main.ts
+    forbidden_imports:
+      - backend/
+    invariants:
+      - UI 一律通过 frontend/src/services/ 调用后端 REST/SSE API，严禁直连向量数据库
+      - 路由组件保持静态 import（rolldown-vite 约束）
+      - 严格使用 4px 间距 Token（--sp-1 ~ --sp-8），禁止内联间距 style 与 Emoji 结构图标，深浅色成对适配
+    verify: "cd frontend && npm run build"

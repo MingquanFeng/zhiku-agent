@@ -2,14 +2,19 @@
 
 个人知识库 Agent：文档导入 → 解析分块 → 向量索引 → 检索问答 → 深度研究，本地优先、全程可溯源。
 
-完整产品需求见 [docs/](docs/)（00 为总纲，01～19 为模块明细）。
+完整产品需求见 [docs/prd/](docs/prd/)（00 为总纲，01～19 为模块明细）；AI 研发规范与模块地图见 [AGENTS.md](AGENTS.md) 与 [docs/modules.yaml](docs/modules.yaml)。
 
 ## 工程结构
 
 ```
 zhiku-agent/
-├── AGENTS.md        # 项目工作手册（约定）
-├── docs/            # PRD 模块文档（00-19）
+├── AGENTS.md        # AI 研发总路标（<= 21 行，Commands First + 渐进式披露入口）
+├── CLAUDE.md        # Claude Code 桥接入口（@AGENTS.md）
+├── .cursor/         # Cursor 全局规则入口
+├── .github/         # GitHub Copilot 规则入口
+├── scripts/         # 研发门禁脚本（check-agent-docs.sh）
+├── docs/            # 工程规范（01～04、modules.yaml、PITFALLS.md、adr/、specs/）
+│   └── prd/         # PRD 模块文档（00-19）
 ├── backend/         # Python 模块化单体（FastAPI + SQLAlchemy + SQLite）
 │   ├── api/         # REST/SSE 接口（M-19）
 │   ├── core/        # 统一配置、存储迁移、LLM 网关、安全与可观测（M-15/M-16/M-19）

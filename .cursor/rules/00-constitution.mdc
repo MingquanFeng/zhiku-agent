@@ -1,0 +1,7 @@
+---
+description: 项目全局 AI 研发总路标与安全/工程/UI 宪章入口
+globs: 
+alwaysApply: true
+---
+
+所有代码修改、工具调用、测试验收与 UI 设计必须首先读取并严格遵守仓库根目录的 `AGENTS.md`，并按需定向查阅 `docs/` 下的模块地图（`docs/modules.yaml`）、踩坑库（`docs/PITFALLS.md`）、工程防线与 4px UI 间距规范。
