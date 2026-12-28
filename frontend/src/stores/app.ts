@@ -97,19 +97,26 @@ export const useAppStore = defineStore("app", {
     },
 
     async bootstrap() {
-      try {
-        await api.getHealth();
-        this.backendOnline = true;
-        await Promise.all([
-          this.fetchKnowledgeBases(),
-          this.fetchSettings(),
-          this.fetchNotes(),
-          this.fetchMemories(),
-        ]);
-      } catch (err) {
-        this.backendOnline = false;
-        this.errorBanner = err instanceof Error ? err.message : "无法连接本地后端服务";
+      let lastErr: unknown = null;
+      for (let i = 0; i < 12; i += 1) {
+        try {
+          await api.getHealth();
+          this.backendOnline = true;
+          this.errorBanner = null;
+          await Promise.all([
+            this.fetchKnowledgeBases(),
+            this.fetchSettings(),
+            this.fetchNotes(),
+            this.fetchMemories(),
+          ]);
+          return;
+        } catch (err) {
+          lastErr = err;
+          await new Promise((r) => setTimeout(r, 400));
+        }
       }
+      this.backendOnline = false;
+      this.errorBanner = lastErr instanceof Error ? lastErr.message : "无法连接本地后端服务";
     },
 
     async fetchKnowledgeBases() {
