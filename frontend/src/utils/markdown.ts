@@ -47,7 +47,6 @@ function renderTextBlocks(segment: string): string {
     const trimmed = line.trim();
     if (!trimmed) {
       flushParagraph();
-      flushList();
       continue;
     }
 

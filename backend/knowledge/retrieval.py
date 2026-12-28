@@ -23,8 +23,8 @@ from backend.knowledge.stores import (
 )
 
 _RRF_K = 60
-_CANDIDATE_MULTIPLIER = 4
-_MIN_CANDIDATES = 20
+_CANDIDATE_MULTIPLIER = 6
+_MIN_CANDIDATES = 80
 _TERM_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+")
 
 
@@ -305,7 +305,12 @@ class HybridRetriever(Retriever):
             RerankCandidate(
                 chunk_id=h.chunk_id,
                 content=h.content,
-                title_path=h.title_path,
+                title_path=list(h.title_path or [])
+                or (
+                    [str(h.source_location["document_title"])]
+                    if h.source_location.get("document_title")
+                    else None
+                ),
                 retrieval_score=h.retrieval_score,
             )
             for h in candidates

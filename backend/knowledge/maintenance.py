@@ -67,11 +67,18 @@ def check_kb_health(db: Session, kb_id: int) -> dict:
             else None
         )
         if ver is None or ver.parse_status != "complete":
+            if ver is not None and ver.parse_status == "partial":
+                warn_detail = (
+                    f"（{ver.parse_warnings[0]}）" if ver.parse_warnings else ""
+                )
+                msg = f"文档「{doc.title}」部分页面无文本{warn_detail}，其余内容已正常解析"
+            else:
+                msg = f"文档「{doc.title}」解析未完成或状态异常"
             issues.append(
                 {
                     "code": "parse_incomplete",
                     "severity": "warning",
-                    "message": f"文档「{doc.title}」解析未完成或状态异常",
+                    "message": msg,
                     "document_id": doc.id,
                 }
             )

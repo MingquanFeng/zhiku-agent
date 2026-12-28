@@ -173,7 +173,7 @@ def tokenize_for_fts(text: str) -> str:
     return " ".join(_TOKEN_RE.findall(text))
 
 
-def build_fts_query(query: str) -> str:
+def build_fts_query(query: str, operator: str = "OR") -> str:
     """构造安全的 FTS5 MATCH 表达式（避免语法注入）。"""
     tokens = _TOKEN_RE.findall(query)
     if not tokens:
@@ -185,7 +185,8 @@ def build_fts_query(query: str) -> str:
         if low not in seen:
             seen.add(low)
             unique.append(f'"{tok}"')
-    return " OR ".join(unique)
+    joiner = f" {operator} "
+    return joiner.join(unique)
 
 
 class SqliteFtsStore(FullTextIndex):
@@ -257,23 +258,42 @@ class SqliteFtsStore(FullTextIndex):
             conn.close()
 
     def search(self, table: str, query: str, limit: int = 20) -> list[FtsMatch]:
-        fts_expr = build_fts_query(query)
-        if not fts_expr:
+        or_expr = build_fts_query(query, operator="OR")
+        if not or_expr:
             return []
+        and_expr = build_fts_query(query, operator="AND")
         conn = self._connect()
         try:
-            rows = (
-                conn.cursor()
-                .execute(
+            cur = conn.cursor()
+            matches: list[FtsMatch] = []
+            seen_ids: set[int] = set()
+            if and_expr and and_expr != or_expr:
+                and_rows = cur.execute(
                     f"SELECT rowid, -bm25({table}, 2.0, 1.5, 1.0) AS score "
                     f"FROM {table} WHERE {table} MATCH ? "
                     "ORDER BY score DESC LIMIT ?",
-                    (fts_expr, limit),
-                )
-                .fetchall()
-            )
-            return [
-                FtsMatch(chunk_id=int(r[0]), bm25_score=float(r[1])) for r in rows
-            ]
+                    (and_expr, limit),
+                ).fetchall()
+                for r in and_rows:
+                    cid = int(r[0])
+                    seen_ids.add(cid)
+                    matches.append(FtsMatch(chunk_id=cid, bm25_score=float(r[1])))
+
+            if len(matches) < limit:
+                or_rows = cur.execute(
+                    f"SELECT rowid, -bm25({table}, 2.0, 1.5, 1.0) AS score "
+                    f"FROM {table} WHERE {table} MATCH ? "
+                    "ORDER BY score DESC LIMIT ?",
+                    (or_expr, limit),
+                ).fetchall()
+                for r in or_rows:
+                    cid = int(r[0])
+                    if cid in seen_ids:
+                        continue
+                    seen_ids.add(cid)
+                    matches.append(FtsMatch(chunk_id=cid, bm25_score=float(r[1])))
+                    if len(matches) >= limit:
+                        break
+            return matches
         finally:
             conn.close()

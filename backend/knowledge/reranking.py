@@ -8,6 +8,7 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 
 _WORD_OR_CJK_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
+_PUNCT_RE = re.compile(r"[\s？?！!。.,，、：:；;\"'()（）]+")
 
 
 def _extract_terms(text: str) -> list[str]:
@@ -63,7 +64,7 @@ class LexicalOverlapReranker(Reranker):
         q_bigrams = {
             (q_terms[i], q_terms[i + 1]) for i in range(max(0, len(q_terms) - 1))
         }
-        q_norm = query.strip().lower()
+        q_norm = _PUNCT_RE.sub("", query).lower()
 
         scored: list[RerankScore] = []
         for cand in candidates:
@@ -88,7 +89,8 @@ class LexicalOverlapReranker(Reranker):
                 }
                 bigram_cov = len(q_bigrams & c_bigrams) / len(q_bigrams)
 
-            exact_bonus = 0.2 if q_norm and q_norm in cand.content.lower() else 0.0
+            c_norm = _PUNCT_RE.sub("", cand.content).lower()
+            exact_bonus = 0.25 if q_norm and q_norm in c_norm else 0.0
             score = (
                 0.45 * content_cov
                 + 0.25 * bigram_cov
