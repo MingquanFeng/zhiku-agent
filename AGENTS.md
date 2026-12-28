@@ -3,6 +3,7 @@
 ## 1. 必跑门禁（Commands First）
 - 路标自检：`sh scripts/check-agent-docs.sh` | 后端单测：`uv run pytest -q`
 - 数据库迁移：`uv run alembic upgrade head` | 前端构建：`cd frontend && npm run build`
+- 桌面打包：`cd frontend && npm run build:app`（构建 `.app` 并自动覆盖 `~/Desktop/Zhiku.app`）
 
 ## 2. 行为边界（Always / Ask First / Never）
 - **Always**：动手前先读 `docs/modules.yaml`、`docs/PITFALLS.md` 与对应 `docs/prd/`；≥3 文件改动先按 `docs/specs/` 写简版 Spec；遵循最小完备改动（Ponytail）；拦截工具必补回执防 400；UI 严守 4px 递减档位、亲密性分组与可见边缘核算；任务结束按 `docs/04-DELIVERY-AND-RETRO.md` 汇报并复盘卡壳点。

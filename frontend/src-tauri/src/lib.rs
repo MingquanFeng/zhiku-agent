@@ -106,10 +106,54 @@ fn stop_backend(state: &BackendChild) {
     }
 }
 
+#[tauri::command]
+async fn pick_local_path(directory: bool) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        {
+            let script = if directory {
+                r#"POSIX path of (choose folder with prompt "选择要导入的知识库目录")"#
+            } else {
+                r#"POSIX path of (choose file with prompt "选择要导入的知识库文件")"#
+            };
+            let output = Command::new("osascript")
+                .args(["-e", script])
+                .output()
+                .map_err(|e| format!("无法启动系统文件选择器: {e}"))?;
+            if output.status.success() {
+                let raw = String::from_utf8_lossy(&output.stdout);
+                let trimmed = raw.trim_end_matches(&['\n', '\r'][..]);
+                let normalized = if directory && trimmed.len() > 1 {
+                    trimmed.trim_end_matches('/')
+                } else {
+                    trimmed
+                };
+                if normalized.is_empty() {
+                    return Ok(None);
+                }
+                return Ok(Some(normalized.to_string()));
+            }
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            if stderr.contains("-128") || stderr.contains("User canceled") {
+                return Ok(None);
+            }
+            Err(stderr.trim().to_string())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = directory;
+            Err("当前平台暂不支持原生选择器，请手动输入绝对路径".to_string())
+        }
+    })
+    .await
+    .map_err(|e| format!("选择器任务异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![pick_local_path])
         .manage(BackendChild(Mutex::new(None)))
         .setup(|app| {
             let handle = app.handle().clone();

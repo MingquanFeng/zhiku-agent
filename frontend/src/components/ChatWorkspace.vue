@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { useAppStore } from "../stores/app";
+import { renderMarkdown } from "../utils/markdown";
 
 const app = useAppStore();
 const inputQuery = ref("");
@@ -8,6 +9,11 @@ const inputQuery = ref("");
 async function send() {
   const q = inputQuery.value.trim();
   if (!q) return;
+  if (!app.selectedKb) {
+    app.errorBanner = "请先在左侧选择或创建一个知识库，再发送问题";
+    return;
+  }
+  app.dismissError();
   inputQuery.value = "";
   await app.askQuestion(q);
 }
@@ -66,10 +72,84 @@ function handleKeydown(e: KeyboardEvent) {
 
     <div class="messages-scroll">
       <div v-if="app.chatTurns.length === 0" class="empty-chat">
-        <h2 class="empty-title">基于个人知识库提问</h2>
-        <p class="empty-desc">
-          系统将检索当前选中知识库的片段并生成带真实来源引用的回答，点击引用编号可在右侧查看原文。
-        </p>
+        <div class="onboarding-card">
+          <div class="onboarding-head">
+            <h2 class="empty-title">新手三步上手指南</h2>
+            <p class="empty-desc">
+              先建立一个知识库存放书籍或资料，再开始带真实来源引用的智能问答。
+            </p>
+          </div>
+
+          <ol class="onboarding-steps">
+            <li class="step-item" :class="{ done: !!app.selectedKb }">
+              <div class="step-badge tabular-nums">1</div>
+              <div class="step-body">
+                <div class="step-title-row">
+                  <h3 class="step-title">创建并选中知识库</h3>
+                  <span class="step-status" :class="{ ok: !!app.selectedKb }">
+                    {{ app.selectedKb ? `已选中：${app.selectedKb.name}` : "待完成" }}
+                  </span>
+                </div>
+                <p class="step-desc">
+                  知识库是资料容器。点击左侧边栏「知识库」右上角 + 号即可新建，创建时无需立即上传文件。
+                </p>
+                <button
+                  v-if="!app.selectedKb"
+                  type="button"
+                  class="step-action-btn"
+                  @click="app.triggerCreateKb()"
+                >
+                  立即创建知识库
+                </button>
+              </div>
+            </li>
+
+            <li
+              class="step-item"
+              :class="{ done: !!app.selectedKb && app.selectedKb.document_count > 0 }"
+            >
+              <div class="step-badge tabular-nums">2</div>
+              <div class="step-body">
+                <div class="step-title-row">
+                  <h3 class="step-title">导入书籍或资料</h3>
+                  <span
+                    class="step-status"
+                    :class="{ ok: !!app.selectedKb && app.selectedKb.document_count > 0 }"
+                  >
+                    {{
+                      app.selectedKb && app.selectedKb.document_count > 0
+                        ? `已导入 ${app.selectedKb.document_count} 篇`
+                        : "可选 / 推荐"
+                    }}
+                  </span>
+                </div>
+                <p class="step-desc">
+                  支持输入本地 .pdf / .docx / .md / .txt 绝对路径（引用模式不改动原文件），或直接粘贴章节文本、网页链接；导入后会自动构建索引。
+                </p>
+                <button
+                  type="button"
+                  class="step-action-btn"
+                  @click="app.activeTab = 'knowledge'"
+                >
+                  前往知识库管理导入
+                </button>
+              </div>
+            </li>
+
+            <li class="step-item">
+              <div class="step-badge tabular-nums">3</div>
+              <div class="step-body">
+                <div class="step-title-row">
+                  <h3 class="step-title">开始智能问答与溯源</h3>
+                  <span class="step-status">就绪后可用</span>
+                </div>
+                <p class="step-desc">
+                  选中知识库后，在下方输入问题（如“总结本书核心框架”）；可切换「快速问答 / 深度研究」，点击回答中的引用编号可在右侧查看原文。
+                </p>
+              </div>
+            </li>
+          </ol>
+        </div>
       </div>
 
       <div v-for="turn in app.chatTurns" :key="turn.id" class="turn-group">
@@ -86,7 +166,12 @@ function handleKeydown(e: KeyboardEvent) {
           </div>
           <p v-else-if="turn.error" class="error-text">{{ turn.error }}</p>
           <template v-else-if="turn.run">
-            <div class="answer-body">{{ turn.run.answer || turn.run.error || "（无回答内容）" }}</div>
+            <div
+              v-if="turn.run.answer"
+              class="answer-body md-body"
+              v-html="renderMarkdown(turn.run.answer)"
+            />
+            <div v-else class="answer-body">{{ turn.run.error || "（无回答内容）" }}</div>
             <details v-if="turn.events.length > 0" class="trace-details">
               <summary class="trace-summary tabular-nums">
                 执行轨迹（{{ turn.events.length }} 步事件 · 用时 {{ turn.run.steps_used }}/{{ turn.run.max_steps }} 步）
@@ -128,6 +213,12 @@ function handleKeydown(e: KeyboardEvent) {
     </div>
 
     <footer class="composer-wrap">
+      <div v-if="!app.selectedKb" class="composer-hint">
+        <span>发送前需先在左侧创建或选择一个知识库</span>
+        <button type="button" class="hint-link-btn" @click="app.triggerCreateKb()">
+          立即创建
+        </button>
+      </div>
       <form class="composer-box" @submit.prevent="send">
         <label for="qa-input" class="sr-only">输入问题</label>
         <textarea
@@ -224,20 +315,136 @@ function handleKeydown(e: KeyboardEvent) {
 
 .empty-chat {
   margin: auto 0;
-  padding: var(--sp-8) var(--sp-4);
-  text-align: center;
+  padding: var(--sp-6) 0;
+}
+
+.onboarding-card {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: var(--sp-6);
+  border-radius: var(--radius-lg);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+}
+
+.onboarding-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
 }
 
 .empty-title {
-  margin: 0 0 var(--sp-2);
+  margin: 0;
   font-size: 16px;
   font-weight: 600;
 }
 
 .empty-desc {
-  margin: 0 auto;
-  max-width: 440px;
+  margin: 0;
   color: var(--text-muted);
+}
+
+.onboarding-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.step-item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--radius-md);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.step-item.done {
+  border-color: var(--status-ok-fg);
+}
+
+.step-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.step-item.done .step-badge {
+  background: var(--status-ok-bg);
+  color: var(--status-ok-fg);
+}
+
+.step-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.step-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.step-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.step-status {
+  font-size: 12px;
+  padding: 2px var(--sp-2);
+  border-radius: 999px;
+  background: var(--bg-surface-muted);
+  color: var(--text-muted);
+}
+
+.step-status.ok {
+  background: var(--status-ok-bg);
+  color: var(--status-ok-fg);
+}
+
+.step-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.step-action-btn {
+  align-self: flex-start;
+  height: 32px;
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.step-action-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 .turn-group {
@@ -271,8 +478,88 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 .answer-body {
-  white-space: pre-wrap;
   word-break: break-word;
+  line-height: 1.65;
+}
+
+.md-body :deep(p) {
+  margin: 0 0 var(--sp-3);
+}
+
+.md-body :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.md-body :deep(.md-h) {
+  margin: var(--sp-4) 0 var(--sp-2);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.md-body :deep(.md-h:first-child) {
+  margin-top: 0;
+}
+
+.md-body :deep(.md-h1) {
+  font-size: 16px;
+}
+
+.md-body :deep(.md-h2) {
+  font-size: 15px;
+}
+
+.md-body :deep(.md-h3),
+.md-body :deep(.md-h4) {
+  font-size: 14px;
+}
+
+.md-body :deep(.md-list) {
+  margin: 0 0 var(--sp-3);
+  padding-left: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.md-body :deep(.md-list:last-child) {
+  margin-bottom: 0;
+}
+
+.md-body :deep(.md-inline-code) {
+  padding: 1px var(--sp-1);
+  border-radius: 4px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.md-body :deep(.md-pre) {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.md-body :deep(.md-pre:last-child) {
+  margin-bottom: 0;
+}
+
+.md-body :deep(.md-cite) {
+  display: inline-block;
+  margin: 0 2px;
+  padding: 0 var(--sp-1);
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .pending-row {
@@ -391,9 +678,37 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 .composer-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
   padding: var(--sp-4) var(--sp-6) var(--sp-6);
   background: var(--bg-surface);
   border-top: 1px solid var(--border-subtle);
+}
+
+.composer-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: var(--status-warn-bg);
+  color: var(--status-warn-fg);
+  font-size: 12px;
+}
+
+.hint-link-btn {
+  height: 24px;
+  padding: 0 var(--sp-2);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 .composer-box {

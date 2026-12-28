@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { nextTick, ref, watch } from "vue";
 import { useAppStore } from "../stores/app";
 
 const app = useAppStore();
@@ -7,6 +7,16 @@ const creating = ref(false);
 const kbName = ref("");
 const kbDesc = ref("");
 const createErr = ref<string | null>(null);
+const kbNameInput = ref<HTMLInputElement | null>(null);
+
+watch(
+  () => app.createKbTrigger,
+  async () => {
+    creating.value = true;
+    await nextTick();
+    kbNameInput.value?.focus();
+  },
+);
 
 async function submitCreateKb() {
   if (!kbName.value.trim()) return;
@@ -139,7 +149,7 @@ async function submitCreateKb() {
       <form v-if="creating" class="create-kb-form" @submit.prevent="submitCreateKb">
         <div class="field">
           <label for="new-kb-name">名称</label>
-          <input id="new-kb-name" v-model="kbName" type="text" required placeholder="例如：LangChain 资料" />
+          <input id="new-kb-name" ref="kbNameInput" v-model="kbName" type="text" required placeholder="例如：LangChain 资料" />
         </div>
         <div class="field">
           <label for="new-kb-desc">说明（可选）</label>

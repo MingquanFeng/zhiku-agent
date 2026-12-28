@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { invoke } from "@tauri-apps/api/core";
 import { ref } from "vue";
 import { useAppStore } from "../stores/app";
 
@@ -9,9 +10,28 @@ const textTitle = ref("");
 const textContent = ref("");
 const webUrl = ref("");
 const importing = ref(false);
+const picking = ref(false);
 const importMsg = ref<string | null>(null);
 const importErr = ref<string | null>(null);
 const docActionMsg = ref<string | null>(null);
+
+async function browseLocalPath(directory: boolean) {
+  importErr.value = null;
+  picking.value = true;
+  try {
+    const selected = await invoke<string | null>("pick_local_path", { directory });
+    if (selected) {
+      filePath.value = selected;
+    }
+  } catch (err) {
+    importErr.value =
+      err instanceof Error
+        ? `无法打开系统选择器（请手动输入绝对路径）：${err.message}`
+        : "无法打开系统选择器，请手动输入绝对路径";
+  } finally {
+    picking.value = false;
+  }
+}
 
 async function handleRefreshDoc() {
   docActionMsg.value = null;
@@ -140,14 +160,32 @@ async function submitImport() {
 
         <form class="import-form" @submit.prevent="submitImport">
           <div v-if="importMode === 'file'" class="field">
-            <label for="import-path">文件或文件夹绝对路径（支持 .md / .txt / .pdf）</label>
-            <input
-              id="import-path"
-              v-model="filePath"
-              type="text"
-              required
-              placeholder="/Users/.../notes"
-            />
+            <label for="import-path">文件或文件夹绝对路径（支持 .pdf / .docx / .md / .txt 等）</label>
+            <div class="path-input-row">
+              <input
+                id="import-path"
+                v-model="filePath"
+                type="text"
+                required
+                placeholder="/Users/.../notes"
+              />
+              <button
+                type="button"
+                class="secondary-btn"
+                :disabled="picking || importing"
+                @click="browseLocalPath(false)"
+              >
+                选择文件
+              </button>
+              <button
+                type="button"
+                class="secondary-btn"
+                :disabled="picking || importing"
+                @click="browseLocalPath(true)"
+              >
+                选择目录
+              </button>
+            </div>
           </div>
 
           <div v-else-if="importMode === 'url'" class="field">
@@ -249,6 +287,22 @@ async function submitImport() {
             </div>
             <p class="chunk-content">{{ chunk.content }}</p>
           </div>
+        </div>
+      </article>
+    </div>
+
+    <div v-else class="ws-body">
+      <article class="card empty-kb-card">
+        <div class="card-head">
+          <h2 class="card-title">还没有选中知识库</h2>
+        </div>
+        <p class="empty-state">
+          知识库用于按主题或书籍隔离存放资料。点击下方按钮或左侧边栏「知识库」右上角 + 号创建一个新知识库，然后即可导入本地 PDF / Markdown / TXT 文件、粘贴文本或网页链接。
+        </p>
+        <div class="form-actions">
+          <button type="button" class="primary-btn" @click="app.triggerCreateKb()">
+            立即创建知识库
+          </button>
         </div>
       </article>
     </div>
@@ -367,6 +421,22 @@ async function submitImport() {
 
 .field input {
   height: 36px;
+}
+
+.path-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-wrap: wrap;
+}
+
+.path-input-row input {
+  flex: 1;
+  min-width: 220px;
+}
+
+.path-input-row .secondary-btn {
+  flex-shrink: 0;
 }
 
 .form-actions {

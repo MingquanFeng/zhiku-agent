@@ -71,6 +71,7 @@ export const useAppStore = defineStore("app", {
     loadingKbs: false,
     loadingDocs: false,
     errorBanner: null as string | null,
+    createKbTrigger: 0,
   }),
 
   getters: {
@@ -94,6 +95,14 @@ export const useAppStore = defineStore("app", {
       this.theme = this.theme === "light" ? "dark" : "light";
       localStorage.setItem("zhiku-theme", this.theme);
       document.documentElement.dataset.theme = this.theme;
+    },
+
+    triggerCreateKb() {
+      this.createKbTrigger += 1;
+    },
+
+    dismissError() {
+      this.errorBanner = null;
     },
 
     async bootstrap() {
