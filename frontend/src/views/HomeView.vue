@@ -44,6 +44,7 @@ const app = useAppStore();
 .app-shell {
   display: grid;
   grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   height: 100vh;
   width: 100%;
   overflow: hidden;
@@ -54,10 +55,17 @@ const app = useAppStore();
   grid-template-columns: 248px minmax(0, 1fr) 340px;
 }
 
+.shell-sidebar,
+.shell-drawer {
+  min-height: 0;
+  overflow: hidden;
+}
+
 .shell-main {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
   height: 100%;
   overflow: hidden;
 }

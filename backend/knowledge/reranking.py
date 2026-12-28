@@ -9,10 +9,16 @@ logger = logging.getLogger(__name__)
 
 _WORD_OR_CJK_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
 _PUNCT_RE = re.compile(r"[\s？?！!。.,，、：:；;\"'()（）]+")
+_ZH_STOP_CHARS = frozenset("的了吗呢吧啊呀哦是有在和与或及跟把被让给向从到对为以哪什么怎谁几多")
 
 
-def _extract_terms(text: str) -> list[str]:
-    return [t.lower() for t in _WORD_OR_CJK_RE.findall(text)]
+def _extract_terms(text: str, *, drop_stopwords: bool = False) -> list[str]:
+    terms = [t.lower() for t in _WORD_OR_CJK_RE.findall(text)]
+    if drop_stopwords:
+        filtered = [t for t in terms if t not in _ZH_STOP_CHARS]
+        if filtered:
+            return filtered
+    return terms
 
 
 @dataclass
@@ -59,7 +65,7 @@ class LexicalOverlapReranker(Reranker):
     def rerank(
         self, query: str, candidates: list[RerankCandidate], top_k: int
     ) -> list[RerankScore]:
-        q_terms = _extract_terms(query)
+        q_terms = _extract_terms(query, drop_stopwords=True)
         q_unique = set(q_terms)
         q_bigrams = {
             (q_terms[i], q_terms[i + 1]) for i in range(max(0, len(q_terms) - 1))
@@ -75,9 +81,11 @@ class LexicalOverlapReranker(Reranker):
                 continue
 
             c_terms = _extract_terms(cand.content)
+            t_terms = _extract_terms(" ".join(cand.title_path or []))
             c_set = set(c_terms)
-            t_set = set(_extract_terms(" ".join(cand.title_path or [])))
+            t_set = set(t_terms)
 
+            combined_cov = len(q_unique & (c_set | t_set)) / len(q_unique)
             content_cov = len(q_unique & c_set) / len(q_unique)
             title_cov = len(q_unique & t_set) / len(q_unique)
 
@@ -86,15 +94,19 @@ class LexicalOverlapReranker(Reranker):
                 c_bigrams = {
                     (c_terms[i], c_terms[i + 1])
                     for i in range(max(0, len(c_terms) - 1))
+                } | {
+                    (t_terms[i], t_terms[i + 1])
+                    for i in range(max(0, len(t_terms) - 1))
                 }
                 bigram_cov = len(q_bigrams & c_bigrams) / len(q_bigrams)
 
             c_norm = _PUNCT_RE.sub("", cand.content).lower()
             exact_bonus = 0.25 if q_norm and q_norm in c_norm else 0.0
             score = (
-                0.45 * content_cov
-                + 0.25 * bigram_cov
-                + 0.20 * title_cov
+                0.40 * combined_cov
+                + 0.20 * content_cov
+                + 0.20 * bigram_cov
+                + 0.10 * title_cov
                 + 0.10 * min(1.0, max(0.0, cand.retrieval_score))
                 + exact_bonus
             )

@@ -242,6 +242,8 @@ function handleKeydown(e: KeyboardEvent) {
   flex-direction: column;
   height: 100%;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .ws-header {
@@ -306,6 +308,7 @@ function handleKeydown(e: KeyboardEvent) {
 
 .messages-scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: var(--sp-5) var(--sp-6) var(--sp-6);
   display: flex;

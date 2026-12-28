@@ -13,6 +13,7 @@ import type {
   IngestionJob,
   KbHealthReport,
   KnowledgeBase,
+  KnowledgeBaseUpdate,
   KnowledgeGraphData,
   LearningPlan,
   MemoryItem,
@@ -164,6 +165,27 @@ export const useAppStore = defineStore("app", {
       return kb;
     },
 
+    async updateKb(kbId: number, payload: KnowledgeBaseUpdate) {
+      const updated = await api.updateKnowledgeBase(kbId, payload);
+      await this.fetchKnowledgeBases();
+      return updated;
+    },
+
+    async deleteKb(kbId: number) {
+      await api.deleteKnowledgeBase(kbId);
+      if (this.selectedKbId === kbId) {
+        this.selectedKbId = null;
+        this.documents = [];
+        this.selectedDoc = null;
+        this.selectedDocChunks = [];
+        this.selectedDocVersions = [];
+        this.selectedDocRelated = [];
+        this.healthReport = null;
+        this.resetChat();
+      }
+      await this.fetchKnowledgeBases();
+    },
+
     async fetchDocuments(kbId: number) {
       this.loadingDocs = true;
       try {
@@ -230,7 +252,7 @@ export const useAppStore = defineStore("app", {
     },
 
     async pollJob(jobId: number) {
-      for (let i = 0; i < 30; i += 1) {
+      for (let i = 0; i < 600; i += 1) {
         const job = await api.getIngestionJob(jobId);
         this.activeJob = job;
         if (job.status === "completed" || job.status === "failed" || job.status === "partial_failed") {
@@ -249,7 +271,7 @@ export const useAppStore = defineStore("app", {
       if (this.selectedKbId === null) return;
       const kbId = this.selectedKbId;
       await api.reindexKnowledgeBase(kbId);
-      for (let i = 0; i < 20; i += 1) {
+      for (let i = 0; i < 120; i += 1) {
         await this.fetchKnowledgeBases();
         const kb = this.knowledgeBases.find((k) => k.id === kbId);
         if (!kb || kb.index_status === "indexed" || kb.index_status === "failed") {

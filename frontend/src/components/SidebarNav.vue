@@ -198,6 +198,7 @@ async function submitCreateKb() {
   background: var(--bg-surface);
   border-right: 1px solid var(--border-subtle);
   height: 100%;
+  min-height: 0;
   overflow-y: auto;
 }
 

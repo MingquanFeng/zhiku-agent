@@ -56,6 +56,10 @@ def check_kb_health(db: Session, kb_id: int) -> dict:
     unindexed_docs: set[int] = set()
     hash_groups: dict[str, list[dict]] = defaultdict(list)
     current_ver_ids = {d.current_version_id for d in docs if d.current_version_id}
+    doc_chunk_counts: dict[int, int] = defaultdict(int)
+    for c in chunks:
+        if c.document_version_id in current_ver_ids:
+            doc_chunk_counts[c.document_id] += 1
 
     for doc in docs:
         if doc.content_hash:
@@ -71,7 +75,10 @@ def check_kb_health(db: Session, kb_id: int) -> dict:
                 warn_detail = (
                     f"（{ver.parse_warnings[0]}）" if ver.parse_warnings else ""
                 )
-                msg = f"文档「{doc.title}」部分页面无文本{warn_detail}，其余内容已正常解析"
+                if doc_chunk_counts.get(doc.id, 0) == 0:
+                    msg = f"文档「{doc.title}」未提取到任何文本{warn_detail}"
+                else:
+                    msg = f"文档「{doc.title}」部分页面无文本{warn_detail}，其余内容已正常解析"
             else:
                 msg = f"文档「{doc.title}」解析未完成或状态异常"
             issues.append(

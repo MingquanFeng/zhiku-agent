@@ -15,6 +15,7 @@ import sqlite_vec
 from sqlalchemy.engine import Engine
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
+_ZH_STOP_CHARS = frozenset("的了吗呢吧啊呀哦是有在和与或及跟把被让给向从到对为以哪什么怎谁几多")
 
 
 @dataclass
@@ -173,9 +174,13 @@ def tokenize_for_fts(text: str) -> str:
     return " ".join(_TOKEN_RE.findall(text))
 
 
-def build_fts_query(query: str, operator: str = "OR") -> str:
+def build_fts_query(query: str, operator: str = "OR", *, drop_stopwords: bool = False) -> str:
     """构造安全的 FTS5 MATCH 表达式（避免语法注入）。"""
     tokens = _TOKEN_RE.findall(query)
+    if drop_stopwords:
+        filtered = [t for t in tokens if t not in _ZH_STOP_CHARS]
+        if filtered:
+            tokens = filtered
     if not tokens:
         return ""
     seen: set[str] = set()
@@ -258,10 +263,10 @@ class SqliteFtsStore(FullTextIndex):
             conn.close()
 
     def search(self, table: str, query: str, limit: int = 20) -> list[FtsMatch]:
-        or_expr = build_fts_query(query, operator="OR")
+        or_expr = build_fts_query(query, operator="OR", drop_stopwords=True)
         if not or_expr:
             return []
-        and_expr = build_fts_query(query, operator="AND")
+        and_expr = build_fts_query(query, operator="AND", drop_stopwords=True)
         conn = self._connect()
         try:
             cur = conn.cursor()

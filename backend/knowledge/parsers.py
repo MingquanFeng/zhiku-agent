@@ -5,6 +5,7 @@ Markdown / TXT / PDF 解析器实现与注册表。
 """
 
 import re
+import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
 from abc import ABC, abstractmethod
@@ -13,6 +14,8 @@ from io import BytesIO
 from pathlib import Path
 
 from pypdf import PdfReader
+
+from backend.knowledge.ocr import is_ocr_available, ocr_pdf_pages
 
 _HEADING_PREFIXES = ("#", "##", "###", "####", "#####", "######")
 
@@ -259,7 +262,8 @@ class PdfParser(DocumentParser):
         except Exception:  # noqa: BLE001
             warnings.append("metadata unreadable")
 
-        empty_pages = 0
+        page_texts: dict[int, str] = {}
+        empty_pages: list[int] = []
         for page_no, page in enumerate(reader.pages, start=1):
             try:
                 page_text = (page.extract_text() or "").strip()
@@ -268,16 +272,36 @@ class PdfParser(DocumentParser):
                 page_text = ""
 
             if not page_text:
-                empty_pages += 1
+                empty_pages.append(page_no)
+            else:
+                page_texts[page_no] = page_text
+
+        if empty_pages and is_ocr_available():
+            tmp_path: Path | None = None
+            try:
+                with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+                    tf.write(data)
+                    tmp_path = Path(tf.name)
+                ocr_results = ocr_pdf_pages(tmp_path, empty_pages)
+                for pno, text in ocr_results.items():
+                    page_texts[pno] = text
+                empty_pages = [p for p in empty_pages if p not in ocr_results]
+            finally:
+                if tmp_path is not None and tmp_path.exists():
+                    tmp_path.unlink(missing_ok=True)
+
+        for page_no in range(1, len(reader.pages) + 1):
+            text = page_texts.get(page_no, "").strip()
+            if not text:
                 continue
-            for para in page_text.split("\n\n"):
+            for para in text.split("\n\n"):
                 para = para.strip()
                 if para:
                     blocks.append(Block(type="paragraph", text=para, page=page_no))
 
         if empty_pages:
             warnings.append(
-                f"{empty_pages}/{len(reader.pages)} pages have no extractable text "
+                f"{len(empty_pages)}/{len(reader.pages)} pages have no extractable text "
                 "(possibly scanned or image-only)"
             )
 

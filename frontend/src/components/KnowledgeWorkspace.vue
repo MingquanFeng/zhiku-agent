@@ -14,6 +14,56 @@ const picking = ref(false);
 const importMsg = ref<string | null>(null);
 const importErr = ref<string | null>(null);
 const docActionMsg = ref<string | null>(null);
+const editingKb = ref(false);
+const editKbName = ref("");
+const editKbDesc = ref("");
+const savingKb = ref(false);
+const confirmDeleteKb = ref(false);
+const deletingKb = ref(false);
+const kbManageErr = ref<string | null>(null);
+
+function startEditKb() {
+  if (!app.selectedKb) return;
+  kbManageErr.value = null;
+  confirmDeleteKb.value = false;
+  editKbName.value = app.selectedKb.name;
+  editKbDesc.value = app.selectedKb.description ?? "";
+  editingKb.value = true;
+}
+
+async function submitEditKb() {
+  if (!app.selectedKb) return;
+  const name = editKbName.value.trim();
+  if (!name) return;
+  kbManageErr.value = null;
+  savingKb.value = true;
+  try {
+    await app.updateKb(app.selectedKb.id, {
+      name,
+      description: editKbDesc.value.trim() || null,
+    });
+    editingKb.value = false;
+  } catch (err) {
+    kbManageErr.value = err instanceof Error ? err.message : "更新知识库失败";
+  } finally {
+    savingKb.value = false;
+  }
+}
+
+async function submitDeleteKb() {
+  if (!app.selectedKb) return;
+  kbManageErr.value = null;
+  deletingKb.value = true;
+  try {
+    await app.deleteKb(app.selectedKb.id);
+    confirmDeleteKb.value = false;
+    editingKb.value = false;
+  } catch (err) {
+    kbManageErr.value = err instanceof Error ? err.message : "删除知识库失败";
+  } finally {
+    deletingKb.value = false;
+  }
+}
 
 async function browseLocalPath(directory: boolean) {
   importErr.value = null;
@@ -82,7 +132,7 @@ async function submitImport() {
 <template>
   <section class="workspace" aria-label="知识库管理">
     <header class="ws-header">
-      <div>
+      <div class="ws-header-main">
         <h1 class="ws-title">{{ app.selectedKb ? app.selectedKb.name : "知识库管理" }}</h1>
         <p class="ws-subtitle">
           <template v-if="app.selectedKb">
@@ -100,10 +150,67 @@ async function submitImport() {
         <button type="button" class="secondary-btn" @click="app.reindexSelectedKb()">
           重建索引
         </button>
+        <button type="button" class="secondary-btn" @click="startEditKb">
+          编辑
+        </button>
+        <button
+          type="button"
+          class="danger-btn"
+          @click="confirmDeleteKb = !confirmDeleteKb; editingKb = false; kbManageErr = null"
+        >
+          删除
+        </button>
       </div>
     </header>
 
     <div v-if="app.selectedKb" class="ws-body">
+      <article v-if="editingKb" class="card">
+        <div class="card-head">
+          <h2 class="card-title">编辑知识库</h2>
+        </div>
+        <form class="import-form" @submit.prevent="submitEditKb">
+          <div class="field">
+            <label for="edit-kb-name">知识库名称</label>
+            <input id="edit-kb-name" v-model="editKbName" type="text" required />
+          </div>
+          <div class="field">
+            <label for="edit-kb-desc">说明（可选）</label>
+            <input id="edit-kb-desc" v-model="editKbDesc" type="text" placeholder="知识库用途简述" />
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="primary-btn" :disabled="savingKb || !editKbName.trim()">
+              {{ savingKb ? "保存中..." : "保存修改" }}
+            </button>
+            <button type="button" class="secondary-btn" @click="editingKb = false">
+              取消
+            </button>
+            <span v-if="kbManageErr" class="msg-err">{{ kbManageErr }}</span>
+          </div>
+        </form>
+      </article>
+
+      <article v-if="confirmDeleteKb" class="card danger-card">
+        <div class="card-head">
+          <h2 class="card-title">确认删除知识库「{{ app.selectedKb.name }}」？</h2>
+        </div>
+        <p class="danger-desc">
+          将移除该知识库及其文档/切片/索引记录（不会删除你电脑上的原始文件），此操作不可撤销。
+        </p>
+        <div class="form-actions">
+          <button
+            type="button"
+            class="danger-solid-btn"
+            :disabled="deletingKb"
+            @click="submitDeleteKb"
+          >
+            {{ deletingKb ? "删除中..." : "确认删除" }}
+          </button>
+          <button type="button" class="secondary-btn" @click="confirmDeleteKb = false">
+            取消
+          </button>
+          <span v-if="kbManageErr" class="msg-err">{{ kbManageErr }}</span>
+        </div>
+      </article>
       <article v-if="app.healthReport" class="card">
         <div class="card-head">
           <h2 class="card-title">
@@ -321,10 +428,16 @@ async function submitImport() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--sp-4);
-  padding: var(--sp-5) var(--sp-6);
+  flex-wrap: wrap;
+  gap: var(--sp-3) var(--sp-4);
+  padding: var(--sp-4) var(--sp-6);
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.ws-header-main {
+  min-width: 0;
+  flex: 1;
 }
 
 .ws-title {
@@ -563,7 +676,22 @@ async function submitImport() {
   color: var(--text-muted);
 }
 
-.header-actions,
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  flex-shrink: 0;
+}
+
+.header-actions .secondary-btn,
+.header-actions .danger-btn {
+  height: 32px;
+  padding: 0 var(--sp-3);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .doc-actions,
 .related-row {
   display: flex;
@@ -590,5 +718,41 @@ async function submitImport() {
 
 .issue-code {
   font-family: var(--font-mono);
+}
+
+.danger-btn,
+.danger-solid-btn {
+  height: 36px;
+  padding: 0 var(--sp-4);
+  border-radius: var(--radius-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.danger-btn {
+  border: 1px solid var(--status-err-fg);
+  background: transparent;
+  color: var(--status-err-fg);
+}
+
+.danger-solid-btn {
+  border: none;
+  background: var(--status-err-fg);
+  color: #ffffff;
+}
+
+.danger-solid-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.danger-card {
+  border-color: var(--status-err-fg);
+}
+
+.danger-desc {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 </style>

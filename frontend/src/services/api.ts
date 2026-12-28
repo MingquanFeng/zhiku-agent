@@ -17,6 +17,7 @@ import type {
   KbHealthReport,
   KnowledgeBase,
   KnowledgeBaseCreate,
+  KnowledgeBaseUpdate,
   KnowledgeGraphData,
   LearningPlan,
   MemoryItem,
@@ -60,6 +61,15 @@ export const api = {
     request<KnowledgeBase>("/api/v1/knowledge-bases", {
       method: "POST",
       body: JSON.stringify(payload),
+    }),
+  updateKnowledgeBase: (kbId: number, payload: KnowledgeBaseUpdate) =>
+    request<KnowledgeBase>(`/api/v1/knowledge-bases/${kbId}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  deleteKnowledgeBase: (kbId: number) =>
+    request<void>(`/api/v1/knowledge-bases/${kbId}`, {
+      method: "DELETE",
     }),
   reindexKnowledgeBase: (kbId: number) =>
     request<{ index_version_id: number }>(`/api/v1/knowledge-bases/${kbId}/reindex`, {

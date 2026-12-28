@@ -23,6 +23,11 @@ export interface KnowledgeBaseCreate {
   description?: string | null;
 }
 
+export interface KnowledgeBaseUpdate {
+  name?: string;
+  description?: string | null;
+}
+
 export interface DocumentItem {
   id: number;
   knowledge_base_id: number;
