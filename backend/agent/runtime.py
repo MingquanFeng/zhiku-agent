@@ -135,6 +135,7 @@ def execute_qa_run(
     session_id: int | None = None,
     mode: str = "qa",
     max_steps: int | None = None,
+    retrieval_method: str = "hybrid",
     llm_client: LLMClient | None = None,
 ) -> RunResult:
     """执行一次 Knowledge Agent 问答任务并持久化全链路状态。"""
@@ -254,10 +255,10 @@ def execute_qa_run(
                 collected_hits = _dedupe_hits([*collected_hits, *extra])
                 emit("tool.completed", {"tool": "get_related_chunks", "hit_count": len(extra)})
         else:
-            # 第 1 步：主混合检索
-            emit("retrieval.started", {"query": query, "method": "hybrid"})
+            # 第 1 步：主检索
+            emit("retrieval.started", {"query": query, "method": retrieval_method})
             t0 = time.perf_counter()
-            hits = toolbox.search_knowledge(query, method="hybrid", top_k=5)
+            hits = toolbox.search_knowledge(query, method=retrieval_method, top_k=5)
             lat = round((time.perf_counter() - t0) * 1000, 2)
             run.steps_used += 1
             _record_tool(
@@ -271,39 +272,23 @@ def execute_qa_run(
             collected_hits.extend(hits)
             emit("retrieval.completed", {"hit_count": len(hits), "latency_ms": lat})
 
-            # 第 2 步（有限补充检索/扩展）：证据稀少且未达 max_steps 时自动补充
-            if len(collected_hits) < 2 and run.steps_used < step_limit:
-                if len(collected_hits) == 1:
-                    anchor_id = collected_hits[0].chunk_id
-                    t1 = time.perf_counter()
-                    extra = toolbox.get_related_chunks(anchor_id, window=1)
-                    lat1 = round((time.perf_counter() - t1) * 1000, 2)
-                    run.steps_used += 1
-                    _record_tool(
-                        db,
-                        run_id=run.id,
-                        tool_name="get_related_chunks",
-                        arguments={"chunk_id": anchor_id, "window": 1},
-                        hits=extra,
-                        latency_ms=lat1,
-                    )
-                    collected_hits.extend(extra)
-                    emit("tool.completed", {"tool": "get_related_chunks", "hit_count": len(extra)})
-                else:
-                    t1 = time.perf_counter()
-                    kw_hits = toolbox.search_knowledge(query, method="keyword", top_k=5)
-                    lat1 = round((time.perf_counter() - t1) * 1000, 2)
-                    run.steps_used += 1
-                    _record_tool(
-                        db,
-                        run_id=run.id,
-                        tool_name="search_knowledge",
-                        arguments={"query": query, "method": "keyword", "top_k": 5},
-                        hits=kw_hits,
-                        latency_ms=lat1,
-                    )
-                    collected_hits.extend(kw_hits)
-                    emit("retrieval.completed", {"method": "keyword", "hit_count": len(kw_hits)})
+            # 第 2 步（有限补充检索/扩展）：仅 1 条命中且未达 max_steps 时扩展相邻片段
+            if len(collected_hits) == 1 and run.steps_used < step_limit:
+                anchor_id = collected_hits[0].chunk_id
+                t1 = time.perf_counter()
+                extra = toolbox.get_related_chunks(anchor_id, window=1)
+                lat1 = round((time.perf_counter() - t1) * 1000, 2)
+                run.steps_used += 1
+                _record_tool(
+                    db,
+                    run_id=run.id,
+                    tool_name="get_related_chunks",
+                    arguments={"chunk_id": anchor_id, "window": 1},
+                    hits=extra,
+                    latency_ms=lat1,
+                )
+                collected_hits.extend(extra)
+                emit("tool.completed", {"tool": "get_related_chunks", "hit_count": len(extra)})
 
         # M-10 上下文组装
         built = build_knowledge_context(

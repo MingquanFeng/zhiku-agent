@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from backend.core.config import get_settings
 from backend.knowledge.embedding import EmbeddingProvider, get_provider
 from backend.knowledge.models import Chunk, Document, IndexVersion, KnowledgeBase, RetrievalRecord
 from backend.knowledge.reranking import RerankCandidate, Reranker, rerank_with_fallback
@@ -45,6 +46,7 @@ class RetrievalQuery:
     method: str = "hybrid"  # keyword | vector | hybrid
     top_k: int = 10
     rerank: bool = True
+    min_vector_similarity: float | None = None
     filters: RetrievalFilters = field(default_factory=RetrievalFilters)
 
 
@@ -278,8 +280,18 @@ class HybridRetriever(Retriever):
                 request.query, active_indexes, allowed_kb_set, request.filters, candidate_limit
             )
         if request.method in {"vector", "hybrid"}:
+            min_sim = (
+                request.min_vector_similarity
+                if request.min_vector_similarity is not None
+                else get_settings().vector_min_similarity
+            )
             vector_hits = self._search_vector(
-                request.query, active_indexes, allowed_kb_set, request.filters, candidate_limit
+                request.query,
+                active_indexes,
+                allowed_kb_set,
+                request.filters,
+                candidate_limit,
+                min_sim=min_sim,
             )
 
         if request.method == "keyword":
@@ -356,6 +368,8 @@ class HybridRetriever(Retriever):
         allowed_kb_set: set[int],
         filters: RetrievalFilters,
         limit: int,
+        *,
+        min_sim: float = 0.0,
     ) -> list[RetrievalHit]:
         vec_cache: dict[str, list[float]] = {}
         raw_scores: dict[int, float] = {}
@@ -366,6 +380,8 @@ class HybridRetriever(Retriever):
             q_vec = vec_cache[idx.embedding_model]
             for m in self.vector_store.search(idx.vector_table, q_vec, limit=limit):
                 sim = round(1.0 / (1.0 + max(0.0, m.distance)), 6)
+                if sim < min_sim:
+                    continue
                 prev = raw_scores.get(m.vec_rowid)
                 if prev is None or sim > prev:
                     raw_scores[m.vec_rowid] = sim

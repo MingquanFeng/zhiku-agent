@@ -4,6 +4,9 @@
 Markdown / TXT / PDF 解析器实现与注册表。
 """
 
+import re
+import xml.etree.ElementTree as ET
+import zipfile
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -295,7 +298,140 @@ class PdfParser(DocumentParser):
         )
 
 
-_PARSERS: list[DocumentParser] = [MarkdownParser(), TxtParser(), PdfParser()]
+class DocxParser(DocumentParser):
+    """Word (.docx) 解析器（PRD 5.2/6.2）：基于标准库读取正文与标题层级。"""
+
+    name = "docx"
+    file_types = (".docx",)
+    _NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+
+    def parse(self, data: bytes, file_name: str | None) -> ParsedDocument:
+        warnings: list[str] = []
+        blocks: list[Block] = []
+        try:
+            with zipfile.ZipFile(BytesIO(data)) as zf:
+                xml_bytes = zf.read("word/document.xml")
+        except Exception as exc:  # noqa: BLE001
+            return ParsedDocument(
+                title=(file_name or "Word 文档").rsplit(".", 1)[0],
+                file_name=file_name,
+                file_type="docx",
+                blocks=[],
+                parse_warnings=[f"docx open failed: {exc}"],
+                parser_name=self.name,
+                parser_version=self.version,
+                quality="failed",
+            )
+
+        root = ET.fromstring(xml_bytes)
+        headings: list[str] = []
+        heading_levels: list[int] = []
+        for p in root.findall(".//w:body/w:p", self._NS):
+            texts = [t.text for t in p.findall(".//w:t", self._NS) if t.text]
+            para_text = "".join(texts).strip()
+            if not para_text:
+                continue
+            pstyle = p.find("./w:pPr/w:pStyle", self._NS)
+            style_val = (
+                pstyle.attrib.get(f"{{{self._NS['w']}}}val", "")
+                if pstyle is not None
+                else ""
+            )
+            m = re.match(r"(?:Heading|heading)\s*([1-6])", style_val)
+            if m:
+                level = int(m.group(1))
+                while heading_levels and heading_levels[-1] >= level:
+                    heading_levels.pop()
+                    headings.pop()
+                headings.append(para_text)
+                heading_levels.append(level)
+                blocks.append(
+                    Block(
+                        type="heading",
+                        text=para_text,
+                        level=level,
+                        heading_path=tuple(headings),
+                    )
+                )
+            else:
+                blocks.append(
+                    Block(
+                        type="paragraph",
+                        text=para_text,
+                        heading_path=tuple(headings),
+                    )
+                )
+
+        title = (
+            next((b.text for b in blocks if b.type == "heading"), None)
+            or (file_name or "Word 文档").rsplit(".", 1)[0]
+        )
+        full_text = "\n".join(b.text for b in blocks)
+        return ParsedDocument(
+            title=title,
+            file_name=file_name,
+            file_type="docx",
+            language=detect_language(full_text),
+            blocks=blocks,
+            parse_warnings=warnings,
+            parser_name=self.name,
+            parser_version=self.version,
+            quality="complete" if blocks else "partial",
+        )
+
+
+class CodeParser(DocumentParser):
+    """源代码文件解析器（PRD 5.2）：提取顶层定义并保留完整代码段。"""
+
+    name = "code"
+    file_types = (".py", ".ts", ".js", ".rs", ".go", ".java", ".sql", ".sh")
+    _SYMBOL_RE = re.compile(
+        r"^(?:def|class|async\s+def|function|export\s+(?:async\s+)?function|pub\s+fn|fn|func|struct)\s+([A-Za-z0-9_]+)",
+        re.MULTILINE,
+    )
+
+    def parse(self, data: bytes, file_name: str | None) -> ParsedDocument:
+        text = data.decode("utf-8", errors="replace").strip()
+        ext = Path(file_name or "code.txt").suffix.lstrip(".") or "code"
+        blocks: list[Block] = []
+        symbols = self._SYMBOL_RE.findall(text)
+        if symbols:
+            blocks.append(
+                Block(
+                    type="heading",
+                    text=f"符号列表: {', '.join(symbols[:12])}",
+                    level=1,
+                    heading_path=(file_name or "code",),
+                )
+            )
+        if text:
+            blocks.append(
+                Block(
+                    type="code",
+                    text=text,
+                    language=ext,
+                    heading_path=(file_name or "code",),
+                )
+            )
+        return ParsedDocument(
+            title=file_name or "代码文件",
+            file_name=file_name,
+            file_type=ext,
+            language="en",
+            blocks=blocks,
+            parser_name=self.name,
+            parser_version=self.version,
+            quality="complete" if blocks else "partial",
+        )
+
+
+_PARSERS: list[DocumentParser] = [
+    MarkdownParser(),
+    TxtParser(),
+    PdfParser(),
+    DocxParser(),
+    CodeParser(),
+]
 _BY_TYPE: dict[str, DocumentParser] = {
     ext: parser for parser in _PARSERS for ext in parser.file_types
 }

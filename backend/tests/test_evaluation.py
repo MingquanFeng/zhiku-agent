@@ -26,6 +26,17 @@ def test_evaluation_seed_run_and_metrics(client, kb_id) -> None:
     assert ev["hit_rate_at_5"] == 1.0
     assert ev["citation_validity"] == 1.0
 
+    # 验证 vector 相似度阈值生效：少量文档库对无关问题也能正确拒答
+    vec_res = client.post(
+        "/api/v1/evaluations/run",
+        json={"knowledge_base_id": kb_id, "strategy": "vector"},
+    )
+    assert vec_res.status_code == 201
+    vec_ev = vec_res.json()
+    assert vec_ev["hit_rate_at_5"] == 1.0
+    assert vec_ev["abstention_accuracy"] == 1.0
+    assert vec_ev["passed_cases"] == len(cases)
+
     kw_res = client.post(
         "/api/v1/evaluations/run",
         json={"knowledge_base_id": kb_id, "strategy": "keyword"},
@@ -33,7 +44,7 @@ def test_evaluation_seed_run_and_metrics(client, kb_id) -> None:
     assert kw_res.status_code == 201
 
     runs = client.get(f"/api/v1/evaluations/runs?knowledge_base_id={kb_id}").json()
-    assert len(runs) == 2
+    assert len(runs) == 3
 
     # 空知识库验证拒答准确率 = 1.0
     empty_kb = client.post("/api/v1/knowledge-bases", json={"name": "空白库"}).json()

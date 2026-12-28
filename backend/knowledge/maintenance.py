@@ -250,6 +250,7 @@ def find_related_documents(db: Session, doc: Document, limit: int = 5) -> list[d
             method="hybrid",
             top_k=limit * 3,
             rerank=False,
+            min_vector_similarity=0.0,
         )
     )
     seen: set[int] = {doc.id}

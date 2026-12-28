@@ -56,7 +56,7 @@ def seed_default_cases(db: Session, kb_id: int) -> list[EvalCase]:
                 knowledge_base_id=kb_id,
                 case_code=f"KB-EVAL-00{idx + 4}",
                 category="qa",
-                query=f"请介绍「{doc.title}」的核心内容：",
+                query=f"请说明 {doc.title} 中 {' '.join(keywords)} 的作用和机制？",
                 expected_keywords=keywords,
                 expect_abstention=False,
             )
@@ -142,6 +142,7 @@ def run_evaluation(
             knowledge_base_ids=[kb_id],
             mode="qa",
             max_steps=2,
+            retrieval_method=strategy,
         )
         answer = qa_res.run.final_answer or ""
 

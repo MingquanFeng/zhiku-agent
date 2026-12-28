@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     # Agent 运行时护栏（M-07/M-10）
     agent_max_steps: int = 4
     context_token_budget: int = 6000
+    vector_min_similarity: float = 0.46
+    embedding_model: str = "text-embedding-3-small"
 
 
 def get_settings() -> Settings:
@@ -44,6 +46,7 @@ def apply_runtime_overrides(settings: Settings, overrides: dict | None) -> Setti
         "llm_timeout_seconds",
         "agent_max_steps",
         "context_token_budget",
+        "vector_min_similarity",
     }
     filtered = {k: v for k, v in overrides.items() if k in allowed and v is not None}
     return settings.model_copy(update=filtered) if filtered else settings
