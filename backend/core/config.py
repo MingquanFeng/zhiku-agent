@@ -35,18 +35,27 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def apply_runtime_overrides(settings: Settings, overrides: dict | None) -> Settings:
-    """将数据库中的非敏感运行期覆盖项合并到 Settings（不覆盖密钥字段）。"""
-    if not overrides:
-        return settings
-    allowed = {
-        "llm_provider",
-        "llm_base_url",
-        "llm_model",
-        "llm_timeout_seconds",
-        "agent_max_steps",
-        "context_token_budget",
-        "vector_min_similarity",
-    }
-    filtered = {k: v for k, v in overrides.items() if k in allowed and v is not None}
-    return settings.model_copy(update=filtered) if filtered else settings
+def apply_runtime_overrides(
+    settings: Settings,
+    overrides: dict | None,
+    *,
+    keychain_api_key: str | None = None,
+) -> Settings:
+    """将数据库中的非敏感运行期覆盖项与钥匙串密钥合并到 Settings（环境变量优先级更高）。"""
+    updates: dict = {}
+    if overrides:
+        allowed = {
+            "llm_provider",
+            "llm_base_url",
+            "llm_model",
+            "llm_timeout_seconds",
+            "agent_max_steps",
+            "context_token_budget",
+            "vector_min_similarity",
+        }
+        updates.update(
+            {k: v for k, v in overrides.items() if k in allowed and v is not None}
+        )
+    if not settings.llm_api_key and keychain_api_key:
+        updates["llm_api_key"] = keychain_api_key
+    return settings.model_copy(update=updates) if updates else settings

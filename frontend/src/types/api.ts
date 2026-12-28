@@ -128,7 +128,9 @@ export interface AppSettings {
 
 export type AppSettingsUpdate = Partial<
   Omit<AppSettings, "data_dir" | "has_api_key">
->;
+> & {
+  llm_api_key?: string;
+};
 
 export type NoteOriginType = "user_note" | "agent_summary" | "agent_research";
 

@@ -12,6 +12,14 @@ const memKey = ref("");
 const memContent = ref("");
 const evalStrategy = ref<"hybrid" | "keyword" | "vector">("hybrid");
 const evalRunning = ref(false);
+const apiKeyInput = ref("");
+
+async function handleClearKey() {
+  saveMsg.value = null;
+  saveErr.value = null;
+  await app.clearSavedApiKey();
+  saveMsg.value = "已从系统钥匙串清除保存的 API Key";
+}
 
 async function triggerEval() {
   evalRunning.value = true;
@@ -69,7 +77,12 @@ async function submit() {
   saveMsg.value = null;
   saveErr.value = null;
   try {
-    await app.saveSettings({ ...form });
+    const payload: Record<string, unknown> = { ...form };
+    if (apiKeyInput.value.trim()) {
+      payload.llm_api_key = apiKeyInput.value.trim();
+    }
+    await app.saveSettings(payload);
+    apiKeyInput.value = "";
     saveMsg.value = "设置已保存并即时生效";
   } catch (err) {
     saveErr.value = err instanceof Error ? err.message : "保存失败";
@@ -109,10 +122,20 @@ async function submit() {
             <span class="mono-val">{{ app.settings?.data_dir || "data" }}</span>
           </div>
           <div class="info-row">
-            <span class="info-label">API Key 状态（ZHIKU_LLM_API_KEY）</span>
-            <span class="status-tag" :class="app.settings?.has_api_key ? 'ok' : 'muted'">
-              {{ app.settings?.has_api_key ? "已在环境变量配置" : "未配置（仅可用离线模式）" }}
-            </span>
+            <span class="info-label">API Key 状态（环境变量 / 系统钥匙串）</span>
+            <div class="mem-actions">
+              <span class="status-tag" :class="app.settings?.has_api_key ? 'ok' : 'muted'">
+                {{ app.settings?.has_api_key ? "已配置（安全托管）" : "未配置（仅可用离线模式）" }}
+              </span>
+              <button
+                v-if="app.settings?.has_api_key"
+                type="button"
+                class="secondary-btn"
+                @click="handleClearKey"
+              >
+                清除钥匙串 Key
+              </button>
+            </div>
           </div>
         </div>
       </article>
@@ -134,6 +157,16 @@ async function submit() {
           <div class="field field-wide">
             <label for="cfg-base-url">接口地址（Base URL）</label>
             <input id="cfg-base-url" v-model="form.llm_base_url" type="url" required />
+          </div>
+          <div class="field field-wide">
+            <label for="cfg-api-key">API Key（保存时写入 macOS 钥匙串，不落盘数据库且不回显）</label>
+            <input
+              id="cfg-api-key"
+              v-model="apiKeyInput"
+              type="password"
+              autocomplete="off"
+              placeholder="输入新 API Key 后点击右上角「保存设置」（留空则保持不变）"
+            />
           </div>
           <div class="field">
             <label for="cfg-timeout">请求超时（秒）</label>

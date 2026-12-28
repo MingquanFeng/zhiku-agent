@@ -25,6 +25,7 @@ from backend.agent.models import (
 )
 from backend.agent.prompts import QA_SYSTEM_PROMPT, RESEARCH_SYSTEM_PROMPT
 from backend.agent.tools import KnowledgeToolbox
+from backend.core import secrets
 from backend.core.config import apply_runtime_overrides, get_settings
 from backend.core.llm import LLMClient, get_llm_client
 from backend.knowledge.models import KnowledgeBase, Setting, utcnow
@@ -143,7 +144,9 @@ def execute_qa_run(
         select(Setting).where(Setting.key == "runtime_overrides")
     ).scalar_one_or_none()
     settings = apply_runtime_overrides(
-        get_settings(), override_row.value if override_row else None
+        get_settings(),
+        override_row.value if override_row else None,
+        keychain_api_key=secrets.get_llm_api_key(),
     )
     _validate_kbs(db, knowledge_base_ids)
 

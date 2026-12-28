@@ -332,6 +332,11 @@ export const useAppStore = defineStore("app", {
       return this.settings;
     },
 
+    async clearSavedApiKey() {
+      this.settings = await api.clearApiKey();
+      return this.settings;
+    },
+
     async fetchNotes(originType?: string | null, tag?: string | null) {
       this.notes = await api.listNotes(this.selectedKbId, originType, tag);
     },

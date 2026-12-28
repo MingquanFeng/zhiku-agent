@@ -11,6 +11,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.core import secrets
 from backend.core.config import apply_runtime_overrides, get_settings
 from backend.core.llm import get_llm_client
 from backend.knowledge.ingestion import _create_chunks, _refresh_kb_counts
@@ -301,7 +302,9 @@ def summarize_document(db: Session, doc: Document) -> Note:
         select(Setting).where(Setting.key == "runtime_overrides")
     ).scalar_one_or_none()
     cfg = apply_runtime_overrides(
-        get_settings(), override_row.value if override_row else None
+        get_settings(),
+        override_row.value if override_row else None,
+        keychain_api_key=secrets.get_llm_api_key(),
     )
     client = get_llm_client(cfg)
     resp = client.chat(

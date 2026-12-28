@@ -132,6 +132,8 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  clearApiKey: () =>
+    request<AppSettings>("/api/v1/settings/api-key", { method: "DELETE" }),
 
   listNotes: (kbId?: number | null, originType?: string | null, tag?: string | null) => {
     const params = new URLSearchParams();
