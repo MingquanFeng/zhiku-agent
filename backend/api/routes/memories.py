@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.agent.models import MemoryRecord
+from backend.agent.models import MemoryRecord, Message, SessionRecord
 from backend.core.db import get_db
 
 router = APIRouter(prefix="/api/v1/memories", tags=["memories"])
@@ -84,3 +84,58 @@ def delete_memory(memory_id: int, db: Session = Depends(get_db)) -> None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "memory not found")
     db.delete(mem)
     db.commit()
+
+
+class MemoryExtractRequest(BaseModel):
+    knowledge_base_id: int | None = None
+    session_id: int | None = None
+
+
+@router.post("/extract", response_model=list[MemoryOut], status_code=status.HTTP_201_CREATED)
+def auto_extract_memories(
+    payload: MemoryExtractRequest, db: Session = Depends(get_db)
+) -> list[MemoryRecord]:
+    """从最近会话提问中自动归纳用户关注主题与知识库重点并沉淀为记忆条目（Spec 0020）。"""
+    stmt = select(Message).where(Message.role == "user").order_by(Message.id.desc()).limit(10)
+    if payload.session_id is not None:
+        stmt = stmt.where(Message.session_id == payload.session_id)
+    elif payload.knowledge_base_id is not None:
+        sess_ids = [
+            s.id
+            for s in db.scalars(select(SessionRecord).order_by(SessionRecord.id.desc()).limit(30))
+            if payload.knowledge_base_id in (s.knowledge_base_ids or [])
+        ]
+        if sess_ids:
+            stmt = stmt.where(Message.session_id.in_(sess_ids))
+
+    user_msgs = [m.content.strip() for m in db.scalars(stmt) if m.content.strip()]
+    if not user_msgs:
+        return []
+
+    recent_topics = "；".join(dict.fromkeys(q[:45] for q in user_msgs[:5]))
+    key_name = "近期高频研究关注点"
+    existing = db.scalar(
+        select(MemoryRecord).where(
+            MemoryRecord.key == key_name,
+            MemoryRecord.knowledge_base_id == payload.knowledge_base_id,
+        )
+    )
+    summary_text = f"用户近期重点探索以下议题，回答时优先展开相关脉络与细节：{recent_topics}"
+    if existing is not None:
+        existing.content = summary_text
+        existing.enabled = True
+        db.commit()
+        db.refresh(existing)
+        return [existing]
+
+    created = MemoryRecord(
+        memory_type="kb" if payload.knowledge_base_id is not None else "user",
+        knowledge_base_id=payload.knowledge_base_id,
+        key=key_name,
+        content=summary_text,
+        enabled=True,
+    )
+    db.add(created)
+    db.commit()
+    db.refresh(created)
+    return [created]

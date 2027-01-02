@@ -27,7 +27,14 @@ class Settings(BaseSettings):
     agent_max_steps: int = 4
     context_token_budget: int = 6000
     vector_min_similarity: float = 0.46
+
+    # Embedding 与 Reranker 可插拔配置（Spec 0020）
+    embedding_provider: str = "hash"  # hash | openai | ollama
+    embedding_base_url: str = ""
     embedding_model: str = "text-embedding-3-small"
+    reranker_provider: str = "lexical"  # lexical | api
+    reranker_base_url: str = ""
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
 
 
 def get_settings() -> Settings:
@@ -52,6 +59,12 @@ def apply_runtime_overrides(
             "agent_max_steps",
             "context_token_budget",
             "vector_min_similarity",
+            "embedding_provider",
+            "embedding_base_url",
+            "embedding_model",
+            "reranker_provider",
+            "reranker_base_url",
+            "reranker_model",
         }
         updates.update(
             {k: v for k, v in overrides.items() if k in allowed and v is not None}

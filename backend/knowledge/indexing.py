@@ -13,7 +13,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from backend.knowledge.embedding import DEFAULT_PROVIDER, EmbeddingProvider
+from backend.knowledge.embedding import (
+    EmbeddingProvider,
+    get_provider,
+    resolve_embedding_provider,
+)
 from backend.knowledge.models import (
     Chunk,
     Document,
@@ -50,11 +54,10 @@ def create_index_job(
     provider: EmbeddingProvider | None = None,
 ) -> IndexVersion:
     """创建待构建的索引版本，并将现有 active 版本降级为 stale。"""
-    provider = provider or DEFAULT_PROVIDER
-
     kb = db.get(KnowledgeBase, kb_id)
     if kb is None:
         raise ValueError(f"knowledge base not found: {kb_id}")
+    provider = provider or resolve_embedding_provider(db, kb_id)
 
     building = db.scalar(
         select(IndexVersion).where(
@@ -112,52 +115,76 @@ def _execute_index_job(
     table = index.vector_table
     fts_table = index.fts_table or f"fts_v{index.version}_kb{kb_id}"
     try:
-        store.ensure_table(table, provider.dim)
         fts_store.ensure_table(fts_table)
 
-        chunks = list(
-            db.scalars(
-                select(Chunk)
-                .where(Chunk.knowledge_base_id == kb_id)
-                .order_by(Chunk.id)
-            )
-        )
-        doc_ids = {c.document_id for c in chunks}
-        docs_by_id: dict[int, Document] = (
-            {
-                d.id: d
-                for d in db.scalars(select(Document).where(Document.id.in_(doc_ids)))
-            }
-            if doc_ids
-            else {}
-        )
+        # 仅索引当前有效版本（current_version_id）且非超长父块（is_parent）的叶子片段（Spec 0020）
+        all_rows = db.execute(
+            select(Chunk, Document)
+            .outerjoin(Document, Document.id == Chunk.document_id)
+            .where(Chunk.knowledge_base_id == kb_id)
+            .order_by(Chunk.id)
+        ).all()
+        chunks: list[Chunk] = []
+        docs_by_id: dict[int, Document] = {}
+        for ch, doc in all_rows:
+            if doc is not None:
+                docs_by_id[doc.id] = doc
+                if doc.current_version_id is not None and ch.document_version_id != doc.current_version_id:
+                    continue
+            if bool((ch.metadata_ or {}).get("is_parent")) or bool((ch.source_offset or {}).get("is_parent")):
+                continue
+            chunks.append(ch)
+
+        table_ensured = False
+        if not chunks:
+            store.ensure_table(table, provider.dim)
+            table_ensured = True
 
         for start in range(0, len(chunks), BATCH_SIZE):
             batch = chunks[start : start + BATCH_SIZE]
             result = provider.embed_batch([c.content for c in batch])
+            actual_dim = result.dim or provider.dim
+            if not table_ensured:
+                index.embedding_dim = actual_dim
+                store.ensure_table(table, actual_dim)
+                table_ensured = True
+
+            vec_batch: list[tuple[int, list[float]]] = []
+            fts_batch: list[tuple[int, str, str, str]] = []
             for chunk, vector in zip(batch, result.vectors, strict=True):
-                store.upsert(table, chunk.id, vector)
+                vec_batch.append((chunk.id, vector))
                 doc = docs_by_id.get(chunk.document_id)
                 title_parts = [doc.title] if doc and doc.title else []
                 if chunk.title_path:
                     title_parts.extend(str(p) for p in chunk.title_path)
-                fts_store.upsert(
-                    fts_table,
-                    chunk.id,
-                    title=" ".join(title_parts),
-                    file_name=(doc.file_name or "") if doc else "",
-                    content=chunk.content,
+                fts_batch.append(
+                    (
+                        chunk.id,
+                        " ".join(title_parts),
+                        (doc.file_name or "") if doc else "",
+                        chunk.content,
+                    )
                 )
                 db.add(
                     EmbeddingRecord(
                         chunk_id=chunk.id,
                         index_version_id=index.id,
                         embedding_model=provider.name,
-                        dim=provider.dim,
+                        dim=actual_dim,
                         vec_rowid=chunk.id,
                     )
                 )
                 chunk.embedding_version = f"{provider.name}@v{index.version}"
+            if hasattr(store, "upsert_many"):
+                store.upsert_many(table, vec_batch)  # type: ignore[attr-defined]
+            else:
+                for cid, vec in vec_batch:
+                    store.upsert(table, cid, vec)
+            if hasattr(fts_store, "upsert_many"):
+                fts_store.upsert_many(fts_table, fts_batch)  # type: ignore[attr-defined]
+            else:
+                for cid, t_str, fn_str, c_str in fts_batch:
+                    fts_store.upsert(fts_table, cid, title=t_str, file_name=fn_str, content=c_str)
             db.commit()
 
         old_versions = list(
@@ -237,17 +264,17 @@ def run_index_job(
     fts_store: FullTextIndex | None = None,
 ) -> None:
     """后台执行索引构建任务（由 FastAPI BackgroundTasks 调度）。"""
-    provider = provider or DEFAULT_PROVIDER
     with factory() as db:
         index = db.get(IndexVersion, index_id)
         if index is None or index.status != "building":
             return
+        resolved_provider = provider or get_provider(index.embedding_model, db)
         engine = _engine_of(db)
         try:
             _execute_index_job(
                 db,
                 index,
-                provider,
+                resolved_provider,
                 store or SqliteVecStore(engine),
                 fts_store or SqliteFtsStore(engine),
             )
@@ -263,13 +290,13 @@ def build_index(
     fts_store: FullTextIndex | None = None,
 ) -> IndexVersion:
     """为知识库同步构建新索引版本。"""
-    provider = provider or DEFAULT_PROVIDER
-    index = create_index_job(db, kb_id, provider=provider)
+    resolved_provider = provider or resolve_embedding_provider(db, kb_id)
+    index = create_index_job(db, kb_id, provider=resolved_provider)
     engine = _engine_of(db)
     return _execute_index_job(
         db,
         index,
-        provider,
+        resolved_provider,
         store or SqliteVecStore(engine),
         fts_store or SqliteFtsStore(engine),
     )

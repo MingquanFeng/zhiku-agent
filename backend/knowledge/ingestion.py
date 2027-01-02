@@ -92,6 +92,22 @@ def create_job(
     return job
 
 
+def cancel_job(db: Session, job_id: int) -> IngestionJob | None:
+    """取消进行中的导入任务，保留已完成的文档记录（Spec 0018）。"""
+    job = db.get(IngestionJob, job_id)
+    if job is None:
+        return None
+    if job.status in {"pending", "parsing"}:
+        job.status = "cancelled"
+        for item in job.items:
+            if item.status == "pending":
+                item.status = "skipped"
+                item.error = "cancelled by user"
+        db.commit()
+        db.refresh(job)
+    return job
+
+
 def process_job(job_id: int, factory: SessionFactory) -> None:
     """后台执行导入任务（同步函数，由 FastAPI 线程池调度）。"""
     with factory() as db:
@@ -102,7 +118,18 @@ def process_job(job_id: int, factory: SessionFactory) -> None:
         db.commit()
 
         for item in job.items:
+            db.refresh(job)
+            if job.status == "cancelled":
+                if item.status == "pending":
+                    item.status = "skipped"
+                    item.error = "cancelled by user"
+                continue
             _process_item(db, job, item)
+
+        db.refresh(job)
+        if job.status == "cancelled":
+            db.commit()
+            return
 
         statuses = {item.status for item in job.items}
         if statuses <= {"failed"}:
@@ -169,10 +196,7 @@ def _process_item(db: Session, job: IngestionJob, item: IngestionJobItem) -> Non
         document.current_version_id = version.id
 
         item.status = "cleaning"
-        db.commit()
-
         item.status = "chunking"
-        db.commit()
         _create_chunks(db, document, version, parsed.to_dict())
 
         snapshot_path = None
@@ -291,26 +315,38 @@ def _load_source(item: IngestionJobItem) -> tuple[bytes, str]:
 def _create_chunks(
     db: Session, document: Document, version: DocumentVersion, parsed: dict
 ) -> None:
-    for data in DEFAULT_CHUNKER.chunk(parsed):
-        db.add(
-            Chunk(
-                document_id=document.id,
-                document_version_id=version.id,
-                knowledge_base_id=document.knowledge_base_id,
-                chunk_index=data.chunk_index,
-                content=data.content,
-                title_path=data.title_path or None,
-                page_start=data.page_start,
-                page_end=data.page_end,
-                source_offset=data.source_offset,
-                token_count=data.token_count,
-                content_hash=data.content_hash
-                or hashlib.sha256(data.content.encode("utf-8")).hexdigest(),
-                parent_chunk_id=None,
-                metadata_={"strategy": DEFAULT_CHUNKER.name},
-            )
+    chunk_items = DEFAULT_CHUNKER.chunk(parsed)
+    index_to_model: dict[int, Chunk] = {}
+    pending_links: list[tuple[Chunk, int]] = []
+    for data in chunk_items:
+        is_parent = bool((data.source_offset or {}).get("is_parent"))
+        row = Chunk(
+            document_id=document.id,
+            document_version_id=version.id,
+            knowledge_base_id=document.knowledge_base_id,
+            chunk_index=data.chunk_index,
+            content=data.content,
+            title_path=data.title_path or None,
+            page_start=data.page_start,
+            page_end=data.page_end,
+            source_offset=data.source_offset,
+            token_count=data.token_count,
+            content_hash=data.content_hash
+            or hashlib.sha256(data.content.encode("utf-8")).hexdigest(),
+            parent_chunk_id=None,
+            metadata_={"strategy": DEFAULT_CHUNKER.name, "is_parent": is_parent},
         )
-    db.commit()
+        db.add(row)
+        index_to_model[data.chunk_index] = row
+        if data.parent_chunk_index is not None:
+            pending_links.append((row, data.parent_chunk_index))
+
+    if pending_links:
+        db.flush()
+        for child_row, parent_idx in pending_links:
+            parent_row = index_to_model.get(parent_idx)
+            if parent_row is not None:
+                child_row.parent_chunk_id = parent_row.id
 
 
 def _copy_managed(db: Session, kb_id: int, src: str) -> str:

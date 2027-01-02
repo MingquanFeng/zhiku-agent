@@ -8,7 +8,7 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "build:app": "tauri build --bundles app && rm -rf ~/Desktop/Zhiku.app && cp -R src-tauri/target/release/bundle/macos/Zhiku.app ~/Desktop/Zhiku.app"
+    "build:app": "tauri build --bundles app && rm -rf ~/Desktop/Zhiku.app ~/Desktop/知库.app && cp -R src-tauri/target/release/bundle/macos/知库.app ~/Desktop/知库.app"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

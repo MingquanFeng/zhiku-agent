@@ -68,8 +68,26 @@ func recognizeText(in image: CGImage) -> String {
 }
 
 let args = CommandLine.arguments
+if args.count == 3 && args[1] == "--image" {
+    let imgUrl = URL(fileURLWithPath: args[2])
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.usesLanguageCorrection = true
+    request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
+    let handler = VNImageRequestHandler(url: imgUrl, options: [:])
+    try? handler.perform([request])
+    let lines = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    let out = ["text": lines.joined(separator: "\n")]
+    if let data = try? JSONSerialization.data(withJSONObject: out, options: []),
+       let json = String(data: data, encoding: .utf8) {
+        print(json)
+    } else {
+        print("{}")
+    }
+    exit(0)
+}
 if args.count < 3 {
-    fputs("Usage: pdf_ocr <pdf_path> <comma_separated_pages>\n", stderr)
+    fputs("Usage: pdf_ocr <pdf_path> <comma_separated_pages> | pdf_ocr --image <img_path>\n", stderr)
     exit(2)
 }
 
@@ -132,8 +150,8 @@ def _ensure_ocr_binary() -> Path | None:
 
         cache_dir = Path(tempfile.gettempdir()) / "zhiku-ocr-bin"
         cache_dir.mkdir(parents=True, exist_ok=True)
-        src_path = cache_dir / "pdf_ocr_v1.swift"
-        bin_path = cache_dir / "pdf_ocr_v1"
+        src_path = cache_dir / "pdf_ocr_v2.swift"
+        bin_path = cache_dir / "pdf_ocr_v2"
 
         if not bin_path.is_file():
             src_path.write_text(_SWIFT_OCR_SOURCE, encoding="utf-8")
@@ -183,3 +201,35 @@ def ocr_pdf_pages(pdf_path: Path, page_numbers: list[int]) -> dict[int, str]:
     except json.JSONDecodeError:
         return {}
     return {int(k): str(v) for k, v in parsed.items() if str(v).strip()}
+
+
+def ocr_image_bytes(data: bytes, suffix: str = ".png") -> str:
+    """对独立图片字节流执行 macOS 原生 Vision OCR 识别（Spec 0020）。"""
+    if not data or not is_ocr_available():
+        return ""
+    binary = _ensure_ocr_binary()
+    if binary is None:
+        return ""
+    tmp_path: Path | None = None
+    try:
+        ext = suffix if suffix.startswith(".") else f".{suffix}"
+        with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as tf:
+            tf.write(data)
+            tmp_path = Path(tf.name)
+        proc = subprocess.run(
+            [str(binary), "--image", str(tmp_path)],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return ""
+        parsed = json.loads(proc.stdout or "{}")
+        return str(parsed.get("text") or "").strip()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("image ocr failed: %s", exc)
+        return ""
+    finally:
+        if tmp_path is not None and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)

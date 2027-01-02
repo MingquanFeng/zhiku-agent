@@ -7,6 +7,8 @@ POST /api/v1/runs/{id}/cancel  取消任务
 """
 
 import json
+import queue
+import threading
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,6 +23,7 @@ from backend.agent.runtime import (
     SessionNotFoundError,
     cancel_run,
     execute_qa_run,
+    resume_run,
 )
 from backend.core.db import get_db
 from backend.core.llm import LLMError
@@ -35,6 +38,7 @@ class CreateRunRequest(BaseModel):
     session_id: int | None = None
     mode: Literal["qa", "research"] = "qa"
     max_steps: int | None = Field(default=None, ge=1, le=10)
+    document_ids: list[int] | None = None
 
 
 class CitationBriefOut(BaseModel):
@@ -99,12 +103,67 @@ def create_run(payload: CreateRunRequest, db: Session = Depends(get_db)) -> RunO
             session_id=payload.session_id,
             mode=payload.mode,
             max_steps=payload.max_steps,
+            document_ids=payload.document_ids,
         )
     except (KnowledgeBaseNotFoundError, SessionNotFoundError) as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
     except LLMError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
     return _to_run_out(res.run, res.citations)
+
+
+@router.post("/stream")
+def create_run_stream(payload: CreateRunRequest, db: Session = Depends(get_db)) -> StreamingResponse:
+    """端到端真流式执行问答任务（SSE：stage -> token -> done / error，Spec 0018）。"""
+
+    def sse(event_name: str, data: dict) -> str:
+        return f"event: {event_name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    event_queue: queue.Queue[tuple[str, dict] | None] = queue.Queue()
+    bind = db.get_bind()
+
+    def worker() -> None:
+        thread_db = Session(bind=bind, autoflush=False, expire_on_commit=False)
+        try:
+            res = execute_qa_run(
+                thread_db,
+                query=payload.query,
+                knowledge_base_ids=payload.knowledge_base_ids,
+                session_id=payload.session_id,
+                mode=payload.mode,
+                max_steps=payload.max_steps,
+                document_ids=payload.document_ids,
+                on_stage=lambda stage, label: event_queue.put(("stage", {"stage": stage, "label": label})),
+                on_token=lambda delta: event_queue.put(("token", {"delta": delta})),
+            )
+            run_out = _to_run_out(res.run, res.citations)
+            event_queue.put(("done", run_out.model_dump()))
+        except (KnowledgeBaseNotFoundError, SessionNotFoundError, LLMError) as exc:
+            event_queue.put(("error", {"detail": str(exc)}))
+        except Exception as exc:  # noqa: BLE001
+            event_queue.put(("error", {"detail": str(exc)}))
+        finally:
+            thread_db.close()
+            event_queue.put(None)
+
+    threading.Thread(target=worker, daemon=True).start()
+
+    def event_iter():
+        while True:
+            item = event_queue.get()
+            if item is None:
+                break
+            event_name, data = item
+            yield sse(event_name, data)
+
+    return StreamingResponse(
+        event_iter(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.get("/{run_id}", response_model=RunOut)
@@ -147,6 +206,18 @@ def stream_run_events(
             yield f"id: {seq}\nevent: {etype}\ndata: {data}\n\n"
 
     return StreamingResponse(event_iter(), media_type="text/event-stream")
+
+
+@router.post("/{run_id}/resume", response_model=RunOut)
+def resume_run_endpoint(run_id: int, db: Session = Depends(get_db)) -> RunOut:
+    """恢复已取消或失败的任务重新执行（PRD 27.5 / Spec 0020）。"""
+    try:
+        res = resume_run(db, run_id)
+    except (RunNotFoundError, KnowledgeBaseNotFoundError, SessionNotFoundError) as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+    except LLMError as exc:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(exc)) from exc
+    return _to_run_out(res.run, res.citations)
 
 
 @router.post("/{run_id}/cancel", response_model=RunOut)

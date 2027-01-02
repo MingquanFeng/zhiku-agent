@@ -30,3 +30,13 @@
    - 原因：当前前端构建链受 `rolldown-vite` 打包约束，路由表中的异步 `() => import(...)` 易导致分块解析或运行时异常。
    - ❌ `component: () => import('../views/HomeView.vue')`
    - ✅ 顶部静态 `import HomeView from '../views/HomeView.vue'` 后直接引用 `component: HomeView`。
+
+6. **查询 `Chunk` 关联 `Document.current_version_id` 时必须使用 `outerjoin`，兼容独立索引单测**
+   - 原因：`test_indexing.py` 等底层索引单测为隔离依赖会直接插入 `Chunk(document_id=1)` 而不建 `Document` 行，使用 `INNER JOIN` 会导致索引构建查出 0 条片段。
+   - ❌ `select(Chunk, Document).join(Document, Document.id == Chunk.document_id)`
+   - ✅ `select(Chunk, Document).outerjoin(Document, Document.id == Chunk.document_id)`，仅在 `doc is not None and doc.current_version_id is not None` 时过滤历史版本片段。
+
+7. **单元测试必须全局隔离 macOS Keychain（`backend.core.secrets`），严禁写入真实系统钥匙串**
+   - 原因：测试用例调用 `PATCH /api/v1/settings` 传入假 `llm_api_key: "sk-test"` 时，若未 mock `backend.core.secrets`，会直接调用 `/usr/bin/security add-generic-password -U` 覆写用户本机真实 API Key，导致桌面端出现 `401 Incorrect API key provided`。
+   - ❌ 在单个测试里各自手写 mock 或遗漏 mock。
+   - ✅ 在 `backend/tests/conftest.py` 中用 `@pytest.fixture(autouse=True)` 全局将 `secrets.get/set/delete_llm_api_key` 隔离到内存字典。

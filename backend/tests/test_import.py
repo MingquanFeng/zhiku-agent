@@ -241,3 +241,30 @@ def test_job_and_document_not_found(client):
     assert client.get("/api/v1/ingestion-jobs/999").status_code == 404
     assert client.get("/api/v1/documents/999").status_code == 404
     assert client.get("/api/v1/documents/999/outline").status_code == 404
+
+
+def test_item_failure_rolls_back_document_and_chunks(client, kb_id, tmp_path, monkeypatch):
+    """分块或后置步骤失败时，单个 item 事务回滚不残留脏 Document/Chunk。"""
+    from backend.knowledge import ingestion
+
+    md = tmp_path / "fail.md"
+    md.write_text("# 标题\n\n正文内容。", encoding="utf-8")
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("chunking exploded")
+
+    monkeypatch.setattr(ingestion, "_create_chunks", boom)
+    resp = client.post(
+        "/api/v1/documents/import",
+        json={"knowledge_base_id": kb_id, "files": [{"path": str(md)}]},
+    )
+    assert resp.status_code == 201
+    job = client.get(f"/api/v1/ingestion-jobs/{resp.json()['job_id']}").json()
+    assert job["status"] == "failed"
+    assert "chunking exploded" in (job["items"][0]["error"] or "")
+
+    docs = client.get("/api/v1/documents", params={"knowledge_base_id": kb_id}).json()
+    assert docs == []
+    stats = client.get(f"/api/v1/knowledge-bases/{kb_id}/stats").json()
+    assert stats["document_count"] == 0
+    assert stats["chunk_count"] == 0

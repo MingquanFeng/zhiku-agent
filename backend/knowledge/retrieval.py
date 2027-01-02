@@ -13,8 +13,13 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import get_settings
 from backend.knowledge.embedding import EmbeddingProvider, get_provider
-from backend.knowledge.models import Chunk, Document, IndexVersion, KnowledgeBase, RetrievalRecord
-from backend.knowledge.reranking import RerankCandidate, Reranker, rerank_with_fallback
+from backend.knowledge.models import Chunk, Document, IndexVersion, KnowledgeBase, RetrievalRecord, Setting
+from backend.knowledge.reranking import (
+    RerankCandidate,
+    Reranker,
+    rerank_with_fallback,
+    resolve_reranker,
+)
 from backend.knowledge.stores import (
     FullTextIndex,
     SqliteFtsStore,
@@ -37,6 +42,7 @@ class RetrievalFilters:
     document_ids: list[int] | None = None
     file_types: list[str] | None = None
     title_keyword: str | None = None
+    tags: list[str] | None = None
 
 
 @dataclass
@@ -275,9 +281,17 @@ class HybridRetriever(Retriever):
         keyword_hits: list[RetrievalHit] = []
         vector_hits: list[RetrievalHit] = []
 
+        has_filters = bool(
+            request.filters.document_ids
+            or request.filters.file_types
+            or request.filters.title_keyword
+            or request.filters.tags
+        )
+        recall_limit = candidate_limit * 4 if has_filters else candidate_limit
+
         if request.method in {"keyword", "hybrid"}:
             keyword_hits = self._search_keyword(
-                request.query, active_indexes, allowed_kb_set, request.filters, candidate_limit
+                request.query, active_indexes, allowed_kb_set, request.filters, recall_limit
             )
         if request.method in {"vector", "hybrid"}:
             min_sim = (
@@ -290,7 +304,7 @@ class HybridRetriever(Retriever):
                 active_indexes,
                 allowed_kb_set,
                 request.filters,
-                candidate_limit,
+                recall_limit,
                 min_sim=min_sim,
             )
 
@@ -315,12 +329,13 @@ class HybridRetriever(Retriever):
             )
             for h in candidates
         ]
+        active_reranker = self.reranker or resolve_reranker(self.db, kb_ids)
         outcome = rerank_with_fallback(
             request.query,
             rerank_inputs,
             request.top_k,
             enabled=request.rerank,
-            reranker=self.reranker,
+            reranker=active_reranker,
         )
 
         by_id = {h.chunk_id: h for h in candidates}
@@ -380,7 +395,10 @@ class HybridRetriever(Retriever):
         raw_scores: dict[int, float] = {}
         for idx in indexes:
             if idx.embedding_model not in vec_cache:
-                provider = self.provider_loader(idx.embedding_model)
+                try:
+                    provider = self.provider_loader(idx.embedding_model, self.db)  # type: ignore[call-arg]
+                except TypeError:
+                    provider = self.provider_loader(idx.embedding_model)
                 vec_cache[idx.embedding_model] = provider.embed(query)
             q_vec = vec_cache[idx.embedding_model]
             for m in self.vector_store.search(idx.vector_table, q_vec, limit=limit):
@@ -422,6 +440,12 @@ class HybridRetriever(Retriever):
             {t.lower() for t in filters.file_types} if filters.file_types else None
         )
         title_kw = filters.title_keyword.strip().lower() if filters.title_keyword else None
+        tag_filter = {t.strip().lower() for t in (filters.tags or []) if t.strip()} or None
+        doc_tags_map: dict[str, list[str]] = {}
+        if tag_filter:
+            tag_row = self.db.scalar(select(Setting).where(Setting.key == "doc_tags_map"))
+            if tag_row and isinstance(tag_row.value, dict):
+                doc_tags_map = tag_row.value
 
         hits: list[RetrievalHit] = []
         for cid in ordered_chunk_ids:
@@ -435,6 +459,10 @@ class HybridRetriever(Retriever):
                 continue
             if type_filter is not None and (doc.file_type or "").lower() not in type_filter:
                 continue
+            if tag_filter is not None:
+                d_tags = {str(x).lower() for x in doc_tags_map.get(str(chunk.document_id), [])}
+                if not (tag_filter & d_tags):
+                    continue
             if title_kw is not None:
                 title_hay = " ".join(
                     [doc.title or "", *(str(p) for p in (chunk.title_path or []))]

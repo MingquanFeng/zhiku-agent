@@ -19,7 +19,27 @@ def test_mcp_tools_and_kb_permission_isolation(client, kb_id) -> None:
 
         list_resp = handle_mcp_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, db_session)
         names = {t["name"] for t in list_resp["result"]["tools"]}
-        assert names == {"search_knowledge", "read_document", "save_note", "run_research"}
+        assert names == {
+            "list_knowledge_bases",
+            "search_knowledge",
+            "read_document",
+            "save_note",
+            "run_research",
+        }
+
+        kbs_resp = handle_mcp_request(
+            {
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {"name": "list_knowledge_bases", "arguments": {}},
+            },
+            db_session,
+            allowed_kb_ids=[kb_id],
+        )
+        assert kbs_resp["result"]["isError"] is False
+        kbs_data = json.loads(kbs_resp["result"]["content"][0]["text"])
+        assert [k["id"] for k in kbs_data] == [kb_id]
 
         # 2. 授权范围内检索、读取、笔记沉淀与研究均成功
         s_resp = handle_mcp_request(
@@ -86,3 +106,39 @@ def test_mcp_tools_and_kb_permission_isolation(client, kb_id) -> None:
         )
         assert denied["result"]["isError"] is True
         assert "access denied" in denied["result"]["content"][0]["text"]
+
+
+def test_mcp_streamable_http_endpoint(client, kb_id) -> None:
+    _seed_and_index(client, kb_id)
+    init_res = client.post(
+        "/mcp",
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-03-26"},
+        },
+    )
+    assert init_res.status_code == 200
+    assert init_res.json()["result"]["protocolVersion"] == "2025-03-26"
+
+    notif_res = client.post(
+        "/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"}
+    )
+    assert notif_res.status_code == 202
+
+    list_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
+    assert list_res.status_code == 200
+    assert len(list_res.json()["result"]["tools"]) == 5
+
+    call_res = client.post(
+        f"/mcp?allowed_kbs={kb_id}",
+        json={
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "list_knowledge_bases", "arguments": {}},
+        },
+    )
+    assert call_res.status_code == 200
+    assert call_res.json()["result"]["isError"] is False

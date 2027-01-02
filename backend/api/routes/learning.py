@@ -63,7 +63,12 @@ class LearningPlanOut(BaseModel):
 
 
 class ReviewSubmitRequest(BaseModel):
-    correct: bool
+    correct: bool = True
+    rating: Literal["again", "hard", "good", "easy"] | None = None
+
+
+class FreeAnswerEvaluateRequest(BaseModel):
+    user_answer: str = Field(max_length=4000)
 
 
 @router.post("/plans", response_model=LearningPlanOut, status_code=status.HTTP_201_CREATED)
@@ -96,6 +101,23 @@ def submit_review(
     card_id: int, payload: ReviewSubmitRequest, db: Session = Depends(get_db)
 ) -> ReviewCard:
     try:
-        return learning_service.submit_card_review(db, card_id, correct=payload.correct)
+        return learning_service.submit_card_review(
+            db, card_id, correct=payload.correct, rating=payload.rating
+        )
     except ValueError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.post("/cards/{card_id}/evaluate")
+def evaluate_card_answer(
+    card_id: int, payload: FreeAnswerEvaluateRequest, db: Session = Depends(get_db)
+) -> dict:
+    try:
+        return learning_service.evaluate_free_answer(db, card_id, payload.user_answer)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc
+
+
+@router.get("/cards/{card_id}/fsrs")
+def read_card_fsrs(card_id: int, db: Session = Depends(get_db)) -> dict:
+    return learning_service.get_card_fsrs_state(db, card_id)

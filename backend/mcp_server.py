@@ -31,6 +31,14 @@ def sanitize_description(text: str) -> str:
 
 TOOLS_SPEC = [
     {
+        "name": "list_knowledge_bases",
+        "description": sanitize_description("列出当前授权可访问的个人知识库（含 ID、名称与文档数）。"),
+        "inputSchema": {
+            "type": "object",
+            "properties": {},
+        },
+    },
+    {
         "name": "search_knowledge",
         "description": sanitize_description("在授权个人知识库中执行混合检索，返回带来源定位的片段。"),
         "inputSchema": {
@@ -110,14 +118,25 @@ def handle_mcp_request(
     params = req.get("params") or {}
 
     if method == "initialize":
+        client_ver = params.get("protocolVersion")
+        ver = (
+            client_ver
+            if isinstance(client_ver, str)
+            and client_ver in {"2024-11-05", "2025-03-26", "2025-06-18"}
+            else "2024-11-05"
+        )
         return _ok_result(
             req_id,
             {
-                "protocolVersion": "2024-11-05",
+                "protocolVersion": ver,
                 "serverInfo": {"name": "zhiku-agent-mcp", "version": "0.1.0"},
                 "capabilities": {"tools": {}},
             },
         )
+    if method == "ping":
+        return _ok_result(req_id, {})
+    if isinstance(method, str) and method.startswith("notifications/"):
+        return _ok_result(req_id, {})
     if method == "tools/list":
         return _ok_result(req_id, {"tools": TOOLS_SPEC})
     if method != "tools/call":
@@ -136,6 +155,26 @@ def handle_mcp_request(
         if db.get(KnowledgeBase, kb_id) is None:
             return f"knowledge base {kb_id} not found"
         return None
+
+    if name == "list_knowledge_bases":
+        stmt = select(KnowledgeBase).where(KnowledgeBase.is_archived.is_(False))
+        if allowed_kb_ids is not None:
+            stmt = stmt.where(KnowledgeBase.id.in_(allowed_kb_ids))
+        kbs = list(db.scalars(stmt.order_by(KnowledgeBase.updated_at.desc())))
+        return _tool_text(
+            req_id,
+            [
+                {
+                    "id": kb.id,
+                    "name": kb.name,
+                    "description": kb.description,
+                    "document_count": kb.document_count,
+                    "chunk_count": kb.chunk_count,
+                    "index_status": kb.index_status,
+                }
+                for kb in kbs
+            ],
+        )
 
     if name == "search_knowledge":
         kb_id = int(args["knowledge_base_id"])
@@ -159,21 +198,35 @@ def handle_mcp_request(
 
     if name == "read_document":
         doc_id = int(args["document_id"])
+        max_chars = max(500, min(int(args.get("max_chars", 16000)), 60000))
         doc = db.get(Document, doc_id)
         if doc is None:
             return _tool_text(req_id, f"document {doc_id} not found", is_error=True)
         if err := _check_kb(doc.knowledge_base_id):
             return _tool_text(req_id, err, is_error=True)
-        chunks = list(
-            db.scalars(
-                select(Chunk)
-                .where(Chunk.document_id == doc_id)
-                .order_by(Chunk.chunk_index)
-            )
-        )
+        stmt = select(Chunk).where(Chunk.document_id == doc_id)
+        if doc.current_version_id is not None:
+            stmt = stmt.where(Chunk.document_version_id == doc.current_version_id)
+        chunks = list(db.scalars(stmt.order_by(Chunk.chunk_index)))
+        selected_texts: list[str] = []
+        used = 0
+        truncated = False
+        for c in chunks:
+            if bool((c.metadata_ or {}).get("is_parent")):
+                continue
+            if used + len(c.content) > max_chars and selected_texts:
+                truncated = True
+                break
+            selected_texts.append(c.content)
+            used += len(c.content)
         return _tool_text(
             req_id,
-            {"document_id": doc.id, "title": doc.title, "chunks": [c.content for c in chunks]},
+            {
+                "document_id": doc.id,
+                "title": doc.title,
+                "truncated": truncated,
+                "chunks": selected_texts,
+            },
         )
 
     if name == "save_note":

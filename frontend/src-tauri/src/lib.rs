@@ -13,7 +13,18 @@ fn backend_port_open() -> bool {
     TcpStream::connect_timeout(&addr, Duration::from_millis(200)).is_ok()
 }
 
-fn resolve_project_root() -> Option<PathBuf> {
+fn resolve_project_root(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(explicit) = std::env::var("ZHIKU_BACKEND_ROOT") {
+        let p = PathBuf::from(explicit);
+        if p.join("backend").is_dir() {
+            return Some(p);
+        }
+    }
+    if let Ok(res_dir) = app.path().resource_dir() {
+        if res_dir.join("backend").is_dir() {
+            return Some(res_dir);
+        }
+    }
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     manifest_dir.parent()?.parent().map(PathBuf::from)
 }
@@ -30,7 +41,7 @@ fn spawn_local_backend(app: &tauri::AppHandle) -> Option<Child> {
     if backend_port_open() {
         return None;
     }
-    let project_root = resolve_project_root()?;
+    let project_root = resolve_project_root(app)?;
     if !project_root.join("backend").is_dir() {
         return None;
     }
@@ -149,18 +160,62 @@ async fn pick_local_path(directory: bool) -> Result<Option<String>, String> {
     .map_err(|e| format!("选择器任务异常: {e}"))?
 }
 
+#[tauri::command]
+async fn save_markdown_native(default_name: String, content: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        #[cfg(target_os = "macos")]
+        {
+            let safe_name = default_name.replace('"', "_");
+            let script = format!(
+                r#"POSIX path of (choose file name with prompt "导出 Markdown 文件" default name "{safe_name}")"#
+            );
+            let output = Command::new("osascript")
+                .args(["-e", &script])
+                .output()
+                .map_err(|e| format!("无法打开原生保存对话框: {e}"))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                if stderr.contains("-128") || stderr.contains("User canceled") {
+                    return Ok(false);
+                }
+                return Err(stderr.trim().to_string());
+            }
+            let raw = String::from_utf8_lossy(&output.stdout);
+            let target = raw.trim_end_matches(&['\n', '\r'][..]);
+            if target.is_empty() {
+                return Ok(false);
+            }
+            std::fs::write(target, content.as_bytes())
+                .map_err(|e| format!("写入文件失败: {e}"))?;
+            Ok(true)
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (default_name, content);
+            Err("non-macos fallback".to_string())
+        }
+    })
+    .await
+    .map_err(|e| format!("保存任务异常: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![pick_local_path])
+        .invoke_handler(tauri::generate_handler![pick_local_path, save_markdown_native])
         .manage(BackendChild(Mutex::new(None)))
         .setup(|app| {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
-                let child = spawn_local_backend(&handle);
-                if let Ok(mut guard) = handle.state::<BackendChild>().0.lock() {
-                    *guard = child;
+                loop {
+                    if !backend_port_open() {
+                        let child = spawn_local_backend(&handle);
+                        if let Ok(mut guard) = handle.state::<BackendChild>().0.lock() {
+                            *guard = child;
+                        }
+                    }
+                    std::thread::sleep(Duration::from_secs(12));
                 }
             });
             Ok(())

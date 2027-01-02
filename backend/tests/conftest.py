@@ -10,6 +10,15 @@ from backend.api.app import app
 from backend.core.db import Base, get_db, get_session_factory
 
 
+@pytest.fixture(autouse=True)
+def _isolate_keychain(monkeypatch):
+    """全局隔离 macOS Keychain，严禁任何单元测试读写或覆写宿主机真实 API Key。"""
+    store: dict[str, str] = {}
+    monkeypatch.setattr("backend.core.secrets.get_llm_api_key", lambda: store.get("k", ""))
+    monkeypatch.setattr("backend.core.secrets.set_llm_api_key", lambda v: store.__setitem__("k", v.strip()))
+    monkeypatch.setattr("backend.core.secrets.delete_llm_api_key", lambda: store.pop("k", None))
+
+
 @pytest.fixture()
 def client(tmp_path, monkeypatch):
     # 托管文件复制根目录隔离到临时目录

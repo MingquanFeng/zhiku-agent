@@ -15,10 +15,12 @@ from backend.api.routes import (
     graph,
     knowledge_bases,
     learning,
+    mcp,
     memories,
     notes,
     retrieval,
     runs,
+    sessions,
     settings,
 )
 
@@ -40,6 +42,7 @@ app.include_router(knowledge_bases.router)
 app.include_router(documents.router)
 app.include_router(retrieval.router)
 app.include_router(runs.router)
+app.include_router(sessions.router)
 app.include_router(citations.router)
 app.include_router(settings.router)
 app.include_router(notes.router)
@@ -47,6 +50,7 @@ app.include_router(memories.router)
 app.include_router(learning.router)
 app.include_router(graph.router)
 app.include_router(evaluation.router)
+app.include_router(mcp.router)
 
 
 @app.get("/api/v1/health")

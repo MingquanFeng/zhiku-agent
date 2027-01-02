@@ -70,26 +70,63 @@ class HeadingChunker(DocumentChunker):
 
     def chunk(self, parsed: dict) -> list[ChunkData]:
         blocks = parsed.get("blocks", [])
-        file_type = parsed.get("parser_name", "")
 
-        if file_type != "markdown" or not any(
-            b.get("type") == "heading" for b in blocks
-        ):
+        if not any(b.get("type") == "heading" or b.get("heading_path") for b in blocks):
             return self._chunk_flat(blocks)
 
         sections = self._split_by_headings(blocks)
         results: list[ChunkData] = []
+        running_char = 0
         for heading_path, section_blocks in sections:
             text = self._render(section_blocks)
             if not text:
                 continue
             pages = [b["page"] for b in section_blocks if b.get("page") is not None]
+            line_starts = [
+                int(b["metadata"]["line_start"])
+                for b in section_blocks
+                if isinstance(b.get("metadata"), dict) and b["metadata"].get("line_start") is not None
+            ]
+            line_ends = [
+                int(b["metadata"]["line_end"])
+                for b in section_blocks
+                if isinstance(b.get("metadata"), dict) and b["metadata"].get("line_end") is not None
+            ]
+            base_offset: dict = {
+                "char_start": running_char,
+                "char_end": running_char + len(text),
+            }
+            if line_starts:
+                base_offset["line_start"] = min(line_starts)
+            if line_ends:
+                base_offset["line_end"] = max(line_ends)
+
             if estimate_tokens(text) <= self.params.chunk_size:
-                results.append(self._make(text, heading_path, pages, results))
+                results.append(
+                    self._make(text, heading_path, pages, results, source_offset=base_offset)
+                )
             else:
                 parent_index = len(results)
-                results.append(self._make(text, heading_path, pages, results))
+                parent_offset = {**base_offset, "is_parent": True}
+                results.append(
+                    self._make(
+                        text,
+                        heading_path,
+                        pages,
+                        results,
+                        source_offset=parent_offset,
+                    )
+                )
+                sub_cursor = running_char
                 for piece in self._split_paragraphs(text):
+                    sub_off = {
+                        "char_start": sub_cursor,
+                        "char_end": sub_cursor + len(piece),
+                    }
+                    if line_starts:
+                        sub_off["line_start"] = min(line_starts)
+                    if line_ends:
+                        sub_off["line_end"] = max(line_ends)
                     results.append(
                         self._make(
                             piece,
@@ -97,8 +134,11 @@ class HeadingChunker(DocumentChunker):
                             pages,
                             results,
                             parent_chunk_index=parent_index,
+                            source_offset=sub_off,
                         )
                     )
+                    sub_cursor += len(piece)
+            running_char += len(text) + 2
         return results
 
     def _split_by_headings(
@@ -138,16 +178,21 @@ class HeadingChunker(DocumentChunker):
 
     def _chunk_flat(self, blocks: list[dict]) -> list[ChunkData]:
         results: list[ChunkData] = []
+        running_char = 0
         for block in blocks:
             text = clean_text(block.get("text", ""))
             if not text:
                 continue
             pages = [block["page"]] if block.get("page") is not None else None
             if estimate_tokens(text) <= self.params.chunk_size:
-                results.append(self._make(text, [], pages, results))
+                off = {"char_start": running_char, "char_end": running_char + len(text)}
+                results.append(self._make(text, [], pages, results, source_offset=off))
+                running_char += len(text) + 2
             else:
                 for piece in self._split_paragraphs(text):
-                    results.append(self._make(piece, [], pages, results))
+                    off = {"char_start": running_char, "char_end": running_char + len(piece)}
+                    results.append(self._make(piece, [], pages, results, source_offset=off))
+                    running_char += len(piece) + 2
         return results
 
     def _split_paragraphs(self, text: str) -> list[str]:
@@ -222,6 +267,7 @@ class HeadingChunker(DocumentChunker):
         results: list[ChunkData],
         *,
         parent_chunk_index: int | None = None,
+        source_offset: dict | None = None,
     ) -> ChunkData:
         return ChunkData(
             content=text,
@@ -229,6 +275,7 @@ class HeadingChunker(DocumentChunker):
             chunk_index=len(results),
             page_start=min(pages) if pages else None,
             page_end=max(pages) if pages else None,
+            source_offset=source_offset,
             token_count=estimate_tokens(text),
             parent_chunk_index=parent_chunk_index,
         )

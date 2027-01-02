@@ -15,6 +15,7 @@ import sqlite_vec
 from sqlalchemy.engine import Engine
 
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]")
+_CJK_RUN_RE = re.compile(r"[\u4e00-\u9fff]{2,}")
 _ZH_STOP_CHARS = frozenset("的了吗呢吧啊呀哦是有在和与或及跟把被让给向从到对为以哪什么怎谁几多")
 
 
@@ -128,6 +129,21 @@ class SqliteVecStore(VectorStore):
         finally:
             conn.close()
 
+    def upsert_many(self, table: str, items: list[tuple[int, list[float]]]) -> None:
+        if not items:
+            return
+        conn = self._connect()
+        try:
+            cur = conn.cursor()
+            cur.executemany(f"DELETE FROM {table} WHERE rowid = ?", [(r,) for r, _ in items])
+            cur.executemany(
+                f"INSERT INTO {table}(rowid, embedding) VALUES (?, ?)",
+                [(r, _f32(vec)) for r, vec in items],
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
     def delete(self, table: str, rowids: list[int]) -> None:
         if not rowids:
             return
@@ -168,24 +184,38 @@ class SqliteVecStore(VectorStore):
 
 
 def tokenize_for_fts(text: str) -> str:
-    """将文本转换为适合 FTS5 unicode61 索引/查询的 token 序列。"""
+    """将文本转换为适合 FTS5 unicode61 索引的 token 序列（含中文单字与相邻双字词组，Spec 0020）。"""
     if not text:
         return ""
-    return " ".join(_TOKEN_RE.findall(text))
+    base = _TOKEN_RE.findall(text)
+    bigrams: list[str] = []
+    for run in _CJK_RUN_RE.findall(text):
+        for i in range(len(run) - 1):
+            bigrams.append(run[i : i + 2])
+    return " ".join([*base, *bigrams])
 
 
 def build_fts_query(query: str, operator: str = "OR", *, drop_stopwords: bool = False) -> str:
-    """构造安全的 FTS5 MATCH 表达式（避免语法注入）。"""
+    """构造安全的 FTS5 MATCH 表达式（融合中文双字词元提升词组 BM25 精度）。"""
+    bigrams: list[str] = []
+    for run in _CJK_RUN_RE.findall(query):
+        cleaned_run = "".join(ch for ch in run if ch not in _ZH_STOP_CHARS) if drop_stopwords else run
+        if len(cleaned_run) >= 2:
+            for i in range(len(cleaned_run) - 1):
+                bigrams.append(cleaned_run[i : i + 2])
+
     tokens = _TOKEN_RE.findall(query)
     if drop_stopwords:
         filtered = [t for t in tokens if t not in _ZH_STOP_CHARS]
         if filtered:
             tokens = filtered
-    if not tokens:
+
+    merged = [*bigrams, *tokens] if operator == "OR" else (bigrams + [t for t in tokens if not ("\u4e00" <= t <= "\u9fff")] or tokens)
+    if not merged:
         return ""
     seen: set[str] = set()
     unique: list[str] = []
-    for tok in tokens:
+    for tok in merged:
         low = tok.lower()
         if low not in seen:
             seen.add(low)
@@ -237,6 +267,31 @@ class SqliteFtsStore(FullTextIndex):
                     tokenize_for_fts(file_name),
                     tokenize_for_fts(content),
                 ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    def upsert_many(
+        self, table: str, rows: list[tuple[int, str, str, str]]
+    ) -> None:
+        if not rows:
+            return
+        conn = self._connect()
+        try:
+            cur = conn.cursor()
+            cur.executemany(f"DELETE FROM {table} WHERE rowid = ?", [(r[0],) for r in rows])
+            cur.executemany(
+                f"INSERT INTO {table}(rowid, title, file_name, content) VALUES (?, ?, ?, ?)",
+                [
+                    (
+                        cid,
+                        tokenize_for_fts(title),
+                        tokenize_for_fts(fname),
+                        tokenize_for_fts(content),
+                    )
+                    for cid, title, fname, content in rows
+                ],
             )
             conn.commit()
         finally:

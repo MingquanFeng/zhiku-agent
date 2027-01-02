@@ -4,6 +4,7 @@
 严守 PRD 20.7：仅只读检查与安全增量更新，绝不未经授权删除用户原始资料。
 """
 
+import difflib
 import hashlib
 from collections import defaultdict
 from pathlib import Path
@@ -349,3 +350,90 @@ def summarize_document(db: Session, doc: Document) -> Note:
     db.commit()
     db.refresh(note)
     return note
+
+
+def _render_version_text(ver: DocumentVersion | None) -> str:
+    if ver is None:
+        return ""
+    blocks = (ver.parsed_content or {}).get("blocks") or []
+    lines: list[str] = []
+    for b in blocks:
+        kind = b.get("type")
+        txt = str(b.get("text") or "").strip()
+        if not txt:
+            continue
+        if kind == "heading":
+            lvl = int(b.get("level") or 1)
+            lines.append(f"{'#' * max(1, min(lvl, 6))} {txt}")
+        else:
+            lines.append(txt)
+    return "\n\n".join(lines)
+
+
+def diff_document_versions(
+    db: Session, doc: Document, from_version: int, to_version: int
+) -> dict:
+    """对比同一文档两个历史版本的正文 Unified Diff（PRD 20.4 / Spec 0020）。"""
+    v_from = db.scalar(
+        select(DocumentVersion).where(
+            DocumentVersion.document_id == doc.id,
+            DocumentVersion.version == from_version,
+        )
+    )
+    v_to = db.scalar(
+        select(DocumentVersion).where(
+            DocumentVersion.document_id == doc.id,
+            DocumentVersion.version == to_version,
+        )
+    )
+    if v_from is None or v_to is None:
+        raise ValueError("specified document version not found")
+    a_lines = _render_version_text(v_from).splitlines()
+    b_lines = _render_version_text(v_to).splitlines()
+    diff_lines = list(
+        difflib.unified_diff(
+            a_lines,
+            b_lines,
+            fromfile=f"v{from_version}",
+            tofile=f"v{to_version}",
+            lineterm="",
+        )
+    )
+    added = sum(1 for ln in diff_lines if ln.startswith("+") and not ln.startswith("+++"))
+    removed = sum(1 for ln in diff_lines if ln.startswith("-") and not ln.startswith("---"))
+    return {
+        "document_id": doc.id,
+        "from_version": from_version,
+        "to_version": to_version,
+        "added_lines": added,
+        "removed_lines": removed,
+        "diff": "\n".join(diff_lines[:400]),
+    }
+
+
+def rollback_document_version(db: Session, doc: Document, version_id: int) -> dict:
+    """将文档当前活跃版本安全回滚至指定历史版本（PRD 20.4 / Spec 0020）。"""
+    target_ver = db.scalar(
+        select(DocumentVersion).where(
+            DocumentVersion.id == version_id,
+            DocumentVersion.document_id == doc.id,
+        )
+    )
+    if target_ver is None:
+        raise ValueError("version not found for document")
+    doc.current_version_id = target_ver.id
+    existing_chunks = db.scalar(
+        select(Chunk.id).where(Chunk.document_version_id == target_ver.id).limit(1)
+    )
+    if existing_chunks is None and target_ver.parsed_content:
+        _create_chunks(db, doc, target_ver, target_ver.parsed_content)
+    kb = db.get(KnowledgeBase, doc.knowledge_base_id)
+    if kb is not None and kb.index_status == "indexed":
+        kb.index_status = "stale"
+    db.commit()
+    _refresh_kb_counts(db, doc.knowledge_base_id)
+    return {
+        "document_id": doc.id,
+        "current_version_id": target_ver.id,
+        "version": target_ver.version,
+    }

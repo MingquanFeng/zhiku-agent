@@ -1,9 +1,17 @@
 """重排序统一接口与降级策略（M-06，PRD 第 10 章 / 29.1 Reranker）。"""
 
+import json
 import logging
 import re
+import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+
+from backend.knowledge.embedding import (
+    is_kb_local_only,
+    is_loopback_url,
+    resolve_runtime_settings,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -116,7 +124,83 @@ class LexicalOverlapReranker(Reranker):
         return scored[:top_k]
 
 
+class ApiCrossEncoderReranker(Reranker):
+    """兼容 Cohere / Jina / SiliconFlow / 本地 vLLM `/rerank` 接口的交叉编码重排序器（Spec 0020）。"""
+
+    name = "api-reranker"
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        api_key: str,
+        model: str = "BAAI/bge-reranker-v2-m3",
+        timeout_seconds: float = 15.0,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.name = f"api:{model}"
+        self.timeout_seconds = timeout_seconds
+
+    def rerank(
+        self, query: str, candidates: list[RerankCandidate], top_k: int
+    ) -> list[RerankScore]:
+        if not candidates:
+            return []
+        docs = [
+            f"{' / '.join(c.title_path)}\n{c.content}" if c.title_path else c.content
+            for c in candidates
+        ]
+        payload = json.dumps(
+            {
+                "model": self.model,
+                "query": query,
+                "documents": docs,
+                "top_n": min(top_k, len(candidates)),
+            }
+        ).encode("utf-8")
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        endpoint = self.base_url if self.base_url.endswith("/rerank") else f"{self.base_url}/rerank"
+        req = urllib.request.Request(endpoint, data=payload, method="POST", headers=headers)
+        with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        results = body.get("results") or body.get("data") or []
+        scored: list[RerankScore] = []
+        for item in results:
+            idx = int(item.get("index", -1))
+            if 0 <= idx < len(candidates):
+                raw_s = float(item.get("relevance_score", item.get("score", 0.0)))
+                scored.append(RerankScore(chunk_id=candidates[idx].chunk_id, score=round(raw_s, 6)))
+        scored.sort(key=lambda s: s.score, reverse=True)
+        return scored[:top_k]
+
+
 DEFAULT_RERANKER: Reranker = LexicalOverlapReranker()
+
+
+def resolve_reranker(db=None, kb_ids: list[int] | None = None) -> Reranker:
+    cfg = resolve_runtime_settings(db)
+    if (cfg.reranker_provider or "lexical").lower() != "api":
+        return DEFAULT_RERANKER
+    eff_url = cfg.reranker_base_url or cfg.llm_base_url
+    if db is not None and kb_ids:
+        from sqlalchemy import select
+        from backend.knowledge.models import KnowledgeBase
+
+        kbs = list(db.scalars(select(KnowledgeBase).where(KnowledgeBase.id.in_(kb_ids))))
+        if any(is_kb_local_only(k) for k in kbs) and not is_loopback_url(eff_url):
+            return DEFAULT_RERANKER
+    if not cfg.llm_api_key and not is_loopback_url(eff_url):
+        return DEFAULT_RERANKER
+    return ApiCrossEncoderReranker(
+        base_url=eff_url,
+        api_key=cfg.llm_api_key,
+        model=cfg.reranker_model or "BAAI/bge-reranker-v2-m3",
+        timeout_seconds=min(cfg.llm_timeout_seconds, 20.0),
+    )
 
 
 def rerank_with_fallback(

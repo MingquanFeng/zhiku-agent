@@ -22,6 +22,23 @@ from backend.knowledge.models import (
 )
 
 _CITATION_TAG_RE = re.compile(r"\[(\d+)\]")
+_CLAIM_TOKEN_RE = re.compile(r"[A-Za-z0-9_]{2,}|[\u4e00-\u9fff]")
+_STOP_CHARS = frozenset("的了是在有和与或及也很都把被让给从到对为以根据资料显示表明可以这个那个")
+
+
+def _compute_sentence_faithfulness(answer: str, citation_idx: int, chunk_text: str) -> float:
+    """计算回答中携带 [citation_idx] 的语句与源 Chunk 的实词支撑重合度（Spec 0020）。"""
+    tag = f"[{citation_idx}]"
+    sentences = [s.strip() for s in re.split(r"[。！？\n]+", answer or "") if tag in s]
+    if not sentences or not chunk_text:
+        return 1.0
+    claim_text = " ".join(re.sub(r"\[\d+\]", "", s) for s in sentences)
+    claim_tokens = {t.lower() for t in _CLAIM_TOKEN_RE.findall(claim_text) if t not in _STOP_CHARS}
+    if not claim_tokens:
+        return 1.0
+    src_tokens = {t.lower() for t in _CLAIM_TOKEN_RE.findall(chunk_text)}
+    overlap = len(claim_tokens & src_tokens) / max(1, len(claim_tokens))
+    return round(min(1.0, overlap * 1.25), 3)
 
 
 @dataclass
@@ -79,19 +96,23 @@ def create_citations_for_answer(
 
     # 程序化校验 chunk 在数据库真实存在且属于当前授权知识库作用域
     rows = db.execute(
-        select(Chunk).where(
+        select(Chunk, Document)
+        .outerjoin(Document, Document.id == Chunk.document_id)
+        .where(
             Chunk.id.in_(candidate_chunk_ids),
             Chunk.knowledge_base_id.in_(allowed_kb_ids),
         )
-    ).scalars().all()
-    valid_chunks = {c.id: c for c in rows}
+    ).all()
+    valid_chunks = {c.id: (c, d) for c, d in rows}
 
     created: list[Citation] = []
     for idx in used:
         hit = by_index[idx].hit
-        chunk = valid_chunks.get(hit.chunk_id)
-        if chunk is None:
+        pair = valid_chunks.get(hit.chunk_id)
+        if pair is None:
             continue
+        chunk, doc = pair
+        faithfulness = _compute_sentence_faithfulness(answer, idx, chunk.content)
         cit = Citation(
             run_id=run_id,
             message_id=message_id,
@@ -102,10 +123,15 @@ def create_citations_for_answer(
             citation_index=idx,
             quote=chunk.content[:400],
             locator={
+                "document_title": doc.title if doc else (hit.source_location or {}).get("document_title"),
+                "file_name": doc.file_name if doc else None,
+                "file_type": doc.file_type if doc else None,
                 "title_path": chunk.title_path or [],
                 "page_start": chunk.page_start,
                 "page_end": chunk.page_end,
                 "source_offset": chunk.source_offset or {},
+                "faithfulness_score": faithfulness,
+                "verified": faithfulness >= 0.25,
             },
         )
         db.add(cit)

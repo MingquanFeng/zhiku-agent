@@ -11,6 +11,9 @@ export interface KnowledgeBase {
   icon: string | null;
   storage_path: string | null;
   index_status: string;
+  embedding_model_config?: Record<string, unknown> | null;
+  retrieval_config?: Record<string, unknown> | null;
+  rules?: string | null;
   is_archived: boolean;
   document_count: number;
   chunk_count: number;
@@ -21,11 +24,17 @@ export interface KnowledgeBase {
 export interface KnowledgeBaseCreate {
   name: string;
   description?: string | null;
+  rules?: string | null;
+  retrieval_config?: Record<string, unknown> | null;
 }
 
 export interface KnowledgeBaseUpdate {
   name?: string;
   description?: string | null;
+  rules?: string | null;
+  embedding_model_config?: Record<string, unknown> | null;
+  retrieval_config?: Record<string, unknown> | null;
+  is_archived?: boolean;
 }
 
 export interface DocumentItem {
@@ -36,6 +45,7 @@ export interface DocumentItem {
   file_type: string | null;
   language: string | null;
   current_version_id: number | null;
+  tags?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -129,6 +139,12 @@ export interface AppSettings {
   context_token_budget: number;
   data_dir: string;
   has_api_key: boolean;
+  embedding_provider?: "hash" | "openai" | "ollama";
+  embedding_base_url?: string;
+  embedding_model?: string;
+  reranker_provider?: "lexical" | "api";
+  reranker_base_url?: string;
+  reranker_model?: string;
 }
 
 export type AppSettingsUpdate = Partial<
@@ -265,6 +281,89 @@ export interface KnowledgeGraphData {
   edges: GraphEdge[];
 }
 
+export interface SyncFoldersOut {
+  knowledge_base_id: number;
+  folders: string[];
+}
+
+export interface SyncResultOut {
+  knowledge_base_id: number;
+  job_id: number | null;
+  scanned_files: number;
+  new_or_changed: number;
+  skipped_unchanged: number;
+}
+
+export interface BackupItemOut {
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface RestoreResultOut {
+  restored_from: string;
+  pre_restore_backup: string;
+}
+
+export interface ReaderDocumentData {
+  document_id: number;
+  title: string;
+  file_name: string | null;
+  file_type: string | null;
+  source_uri: string | null;
+  local_path: string | null;
+  has_raw_pdf: boolean;
+  chunks: Array<{
+    id: number;
+    chunk_index: number;
+    title_path: string[];
+    page_start: number | null;
+    page_end: number | null;
+    source_offset: Record<string, unknown>;
+    content: string;
+  }>;
+}
+
+export interface VersionDiffOut {
+  document_id: number;
+  from_version: number;
+  to_version: number;
+  added_lines: number;
+  removed_lines: number;
+  diff: string;
+}
+
+export interface NoteVersionItem {
+  version: number;
+  title: string;
+  content: string;
+  tags: string[];
+  saved_at: string;
+}
+
+export interface NoteBacklinksOut {
+  note_id: number;
+  wikilinks: string[];
+  outgoing_notes: Array<{ id: number; title: string }>;
+  outgoing_documents: Array<{ id: number; title: string; file_type: string | null }>;
+  backlinks: Array<{ id: number; title: string; origin_type: string }>;
+}
+
+export interface AiAssistOut {
+  mode: string;
+  content: string;
+  dialogue: Array<{ speaker: "A" | "B"; name: string; text: string }>;
+  saved_note_id: number | null;
+}
+
+export interface CardEvaluationOut {
+  card_id: number;
+  score: number;
+  verdict: "correct" | "partial" | "incorrect";
+  feedback: string;
+  suggested_rating: "again" | "hard" | "good" | "easy";
+}
+
 export interface EvalRunItem {
   id: number;
   knowledge_base_id: number;
@@ -299,4 +398,17 @@ export interface CitationDetail {
   full_content: string | null;
   source_uri: string | null;
   locator: Record<string, unknown>;
+}
+
+export interface SessionBrief {
+  id: number;
+  title: string;
+  knowledge_base_ids: number[];
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SessionDetail extends SessionBrief {
+  runs: RunResult[];
 }

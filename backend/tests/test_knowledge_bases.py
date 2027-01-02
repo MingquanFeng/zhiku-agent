@@ -72,3 +72,30 @@ def test_not_found(client):
         "/api/v1/knowledge-bases/999", json={"name": "x"}
     ).status_code == 404
     assert client.delete("/api/v1/knowledge-bases/999").status_code == 404
+
+
+def test_delete_kb_cascades_chunks_and_allows_recreate_import(client, tmp_path):
+    """删除含文档和分块的知识库后，不残留孤儿 chunks，重建知识库再次导入不撞唯一约束。"""
+    kb1 = client.post("/api/v1/knowledge-bases", json={"name": "诗歌"}).json()
+    md = tmp_path / "caiwei.md"
+    md.write_text("# 采薇\n\n昔我往矣，杨柳依依。", encoding="utf-8")
+
+    job1 = client.post(
+        "/api/v1/documents/import",
+        json={"knowledge_base_id": kb1["id"], "files": [{"path": str(md)}]},
+    ).json()
+    assert client.get(f"/api/v1/ingestion-jobs/{job1['job_id']}").json()["status"] == "completed"
+
+    assert client.delete(f"/api/v1/knowledge-bases/{kb1['id']}").status_code == 204
+
+    kb2 = client.post("/api/v1/knowledge-bases", json={"name": "诗歌"}).json()
+    assert kb2["document_count"] == 0
+    assert kb2["chunk_count"] == 0
+
+    job2 = client.post(
+        "/api/v1/documents/import",
+        json={"knowledge_base_id": kb2["id"], "files": [{"path": str(md)}]},
+    ).json()
+    res2 = client.get(f"/api/v1/ingestion-jobs/{job2['job_id']}").json()
+    assert res2["status"] == "completed"
+    assert res2["items"][0]["status"] == "completed"

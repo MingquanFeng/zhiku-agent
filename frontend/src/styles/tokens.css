@@ -1,4 +1,5 @@
-/* zhiku-agent 全局设计 Token：4px 递减标尺 + 深浅色成对语义色板（docs/03-UI-DESIGN-SPEC.md） */
+/* zhiku-agent 全局设计 Token：4px 递减标尺 + 云雾靛蓝浅色 / 深邃靛蓝深色双主题（docs/03-UI-DESIGN-SPEC.md） */
+/* 浅色模式：「云雾靛蓝 Cloud Indigo」—— 清透低饱和云雾蓝白画布 + 沉静靛青蓝主色 */
 :root {
   --sp-1: 4px;
   --sp-2: 8px;
@@ -8,66 +9,205 @@
   --sp-6: 24px;
   --sp-8: 32px;
 
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 12px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
 
   --font-sans: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
-  --bg-canvas: #f5f6f8;
+  /* 主工作区语义色（清透云雾蓝白层次） */
+  --bg-canvas: #f4f6fb;
+  --bg-topbar: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-muted: #f0f2f5;
-  --bg-hover: #e9ecf1;
-  --bg-active: #e3ebfa;
+  --bg-surface-muted: #edf1fa;
+  --bg-input: #ffffff;
+  --bg-code: #eef2fa;
+  --bg-hover: #e5ebf8;
+  --bg-active: #dce4f7;
 
-  --border-subtle: #e2e6ed;
-  --border-strong: #cbd2de;
+  --border-subtle: #e3e8f3;
+  --border-strong: #ccd5e8;
+  --border-accent: #3656c2;
 
-  --text-primary: #141821;
-  --text-secondary: #4a5366;
-  --text-muted: #687387;
+  --text-primary: #1a233a;
+  --text-secondary: #4a5775;
+  --text-muted: #7684a3;
 
-  --accent: #2563eb;
-  --accent-hover: #1d4ed8;
+  /* 主色靛青蓝（白字对比度 > 6.5:1，通过 WCAG AA） */
+  --accent: #3656c2;
+  --accent-hover: #2b46a3;
+  --accent-blue: #3656c2;
   --accent-text: #ffffff;
-  --accent-soft: rgba(37, 99, 235, 0.1);
+  --accent-soft: rgba(54, 86, 194, 0.11);
+  --accent-gradient: linear-gradient(135deg, #4b6ee0 0%, #3656c2 100%);
+  --hero-title-gradient: linear-gradient(135deg, #3656c2 0%, #4b6ee0 100%);
+  --send-btn-bg: linear-gradient(135deg, #4263d4 0%, #3656c2 100%);
+  --send-btn-hover: linear-gradient(135deg, #3656c2 0%, #2b46a3 100%);
+  --progress-gradient: linear-gradient(90deg, #3656c2 0%, #6c88e8 100%);
 
-  --status-ok-bg: #e7f6ec;
-  --status-ok-fg: #166534;
-  --status-warn-bg: #fef3c7;
-  --status-warn-fg: #92400e;
-  --status-err-bg: #fee2e2;
-  --status-err-fg: #991b1b;
+  /* 欢迎页 Hero 纯 CSS 轻渐变与 4 格卡片图标色 */
+  --hero-bg:
+    radial-gradient(64% 110% at 88% 18%, rgba(210, 224, 250, 0.62) 0%, rgba(210, 224, 250, 0) 68%),
+    radial-gradient(48% 90% at 72% 88%, rgba(196, 214, 246, 0.36) 0%, rgba(196, 214, 246, 0) 70%),
+    linear-gradient(135deg, #edf2fc 0%, #f5f7fc 52%, #e8eefb 100%);
+  --hero-border: rgba(204, 216, 242, 0.68);
+  --hero-pill-bg: rgba(255, 255, 255, 0.86);
+  --card-icon-blue-bg: #e7eeff;
+  --card-icon-blue-fg: #3656c2;
+  --card-icon-purple-bg: #f1eaff;
+  --card-icon-purple-fg: #7c4dff;
+  --card-icon-teal-bg: #e3f5f3;
+  --card-icon-teal-fg: #1d8a81;
+  --card-icon-amber-bg: #fff1e0;
+  --card-icon-amber-fg: #d97706;
 
-  --transition-fast: 180ms cubic-bezier(0.2, 0, 0, 1);
+  /* 侧边栏语义色（淡云雾蓝底 + 柔蓝选中胶囊） */
+  --sb-bg: #eef1fa;
+  --sb-surface: rgba(255, 255, 255, 0.78);
+  --sb-surface-hover: #e4eaf8;
+  --sb-border: #dfe5f2;
+  --sb-card-border: #dce3f2;
+  --sb-text: #1a233a;
+  --sb-text-muted: #4b5876;
+  --sb-text-dim: #7b89a8;
+  --sb-hover-row: rgba(54, 86, 194, 0.06);
+  --sb-active-text: #274199;
+  --sb-indicator-from: #dce5fb;
+  --sb-indicator-to: #e5ecfc;
+  --sb-indicator-border: #cad6f5;
+  --sb-indicator-shadow: 0 2px 6px rgba(54, 86, 194, 0.08);
+  --sb-accent-bar: #3656c2;
+  --sb-badge-bg: #dfe6f6;
+  --sb-badge-text: #3b4c73;
+  --sb-sub-active-bg: #dfe7fb;
+  --sb-sub-active-text: #274199;
+  --sb-kb-active-bg: #e3eafb;
+  --sb-kb-shadow: 0 1px 3px rgba(26, 35, 58, 0.04);
+  --sb-kb-icon-bg: #e5ebf8;
+  --sb-kb-icon-fg: #4b5876;
+  --sb-kb-icon-active-bg: #3656c2;
+  --sb-kb-icon-active-fg: #ffffff;
+
+  /* 悬浮二级导航与弹窗语义色 */
+  --flyout-bg: #ffffff;
+  --flyout-text: #1a233a;
+  --flyout-title: #7684a3;
+  --flyout-border: #dfe5f2;
+  --flyout-hover-bg: #edf2fc;
+  --flyout-hover-text: #274199;
+  --shadow-flyout: 0 12px 32px rgba(26, 35, 58, 0.11), 0 0 0 1px rgba(26, 35, 58, 0.04);
+  --shadow-card: 0 2px 8px rgba(32, 48, 92, 0.04), 0 8px 24px rgba(32, 48, 92, 0.04);
+
+  --modal-scrim: rgba(18, 26, 46, 0.36);
+  --modal-shadow: 0 20px 48px rgba(18, 26, 46, 0.16), 0 0 0 1px rgba(18, 26, 46, 0.05);
+
+  --status-ok-bg: #e6f5ee;
+  --status-ok-fg: #1d6b48;
+  --status-warn-bg: #fcf4e2;
+  --status-warn-fg: #945d14;
+  --status-err-bg: #fdecec;
+  --status-err-fg: #9f2424;
+
+  --scrollbar-thumb: rgba(26, 35, 58, 0.14);
+  --scrollbar-thumb-hover: rgba(26, 35, 58, 0.28);
+
+  --transition-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring: cubic-bezier(0.32, 1.18, 0.6, 1);
 }
 
+/* 深色模式：「Modern Dark · Deep Space · Minimal Intelligence」 */
 :root[data-theme="dark"] {
-  --bg-canvas: #11141a;
-  --bg-surface: #181c24;
-  --bg-surface-muted: #202632;
-  --bg-hover: #283040;
-  --bg-active: #1e3154;
+  --bg-canvas: #0b0e18;
+  --bg-topbar: #101421;
+  --bg-surface: #171d2d;
+  --bg-surface-muted: #131826;
+  --bg-input: #151b2b;
+  --bg-code: #0e1320;
+  --bg-hover: #1d2540;
+  --bg-active: rgba(137, 101, 245, 0.16);
 
-  --border-subtle: #2a3140;
-  --border-strong: #3b4559;
+  --border-subtle: #293149;
+  --border-strong: #364161;
+  --border-accent: #51418b;
 
-  --text-primary: #edf1f7;
-  --text-secondary: #b6c0d2;
-  --text-muted: #8b96aa;
+  --text-primary: #f1f2f8;
+  --text-secondary: #a0a8bc;
+  --text-muted: #747e95;
 
-  --accent: #60a5fa;
-  --accent-hover: #3b82f6;
-  --accent-text: #0b1220;
-  --accent-soft: rgba(96, 165, 250, 0.14);
+  --accent: #8965f5;
+  --accent-hover: #a18aff;
+  --accent-blue: #648bff;
+  --accent-text: #ffffff;
+  --accent-soft: rgba(137, 101, 245, 0.15);
+  --accent-gradient: linear-gradient(135deg, #8965f5 0%, #648bff 100%);
+  --hero-title-gradient: linear-gradient(135deg, #b29cff 0%, #8965f5 52%, #648bff 100%);
+  --send-btn-bg: linear-gradient(135deg, #8965f5 0%, #6e4ce0 100%);
+  --send-btn-hover: linear-gradient(135deg, #a18aff 0%, #8965f5 100%);
+  --progress-gradient: linear-gradient(90deg, #648bff 0%, #8965f5 100%);
 
-  --status-ok-bg: rgba(34, 197, 94, 0.16);
-  --status-ok-fg: #86efac;
-  --status-warn-bg: rgba(245, 158, 11, 0.18);
-  --status-warn-fg: #fcd34d;
-  --status-err-bg: rgba(239, 68, 68, 0.18);
-  --status-err-fg: #fca5a5;
+  --hero-bg:
+    radial-gradient(58% 110% at 86% 18%, rgba(100, 139, 255, 0.16) 0%, rgba(100, 139, 255, 0) 68%),
+    radial-gradient(45% 95% at 24% 92%, rgba(137, 101, 245, 0.12) 0%, rgba(137, 101, 245, 0) 70%),
+    linear-gradient(135deg, #101628 0%, #141c33 52%, #181c36 100%);
+  --hero-border: #293149;
+  --hero-pill-bg: rgba(23, 29, 45, 0.78);
+  --card-icon-blue-bg: rgba(100, 139, 255, 0.15);
+  --card-icon-blue-fg: #648bff;
+  --card-icon-purple-bg: rgba(137, 101, 245, 0.16);
+  --card-icon-purple-fg: #a18aff;
+  --card-icon-teal-bg: rgba(39, 201, 154, 0.14);
+  --card-icon-teal-fg: #27c99a;
+  --card-icon-amber-bg: rgba(240, 180, 90, 0.15);
+  --card-icon-amber-fg: #f0b45a;
+
+  --sb-bg: #121624;
+  --sb-surface: #171d2d;
+  --sb-surface-hover: #1d2540;
+  --sb-border: #242c42;
+  --sb-card-border: #293149;
+  --sb-text: #f1f2f8;
+  --sb-text-muted: #a0a8bc;
+  --sb-text-dim: #747e95;
+  --sb-hover-row: rgba(161, 138, 255, 0.08);
+  --sb-active-text: #f1f2f8;
+  --sb-indicator-from: rgba(137, 101, 245, 0.18);
+  --sb-indicator-to: rgba(137, 101, 245, 0.09);
+  --sb-indicator-border: #51418b;
+  --sb-indicator-shadow: 0 2px 10px rgba(11, 14, 24, 0.35);
+  --sb-accent-bar: #8965f5;
+  --sb-badge-bg: rgba(160, 168, 188, 0.12);
+  --sb-badge-text: #a0a8bc;
+  --sb-sub-active-bg: rgba(137, 101, 245, 0.15);
+  --sb-sub-active-text: #c7b8ff;
+  --sb-kb-active-bg: rgba(137, 101, 245, 0.14);
+  --sb-kb-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+  --sb-kb-icon-bg: rgba(160, 168, 188, 0.1);
+  --sb-kb-icon-fg: #a0a8bc;
+  --sb-kb-icon-active-bg: #8965f5;
+  --sb-kb-icon-active-fg: #ffffff;
+
+  --flyout-bg: #171d2d;
+  --flyout-text: #f1f2f8;
+  --flyout-title: #747e95;
+  --flyout-border: #293149;
+  --flyout-hover-bg: #1d2540;
+  --flyout-hover-text: #f1f2f8;
+  --shadow-flyout: 0 16px 36px rgba(5, 8, 16, 0.55), 0 0 0 1px rgba(41, 49, 73, 0.8);
+  --shadow-card: 0 2px 10px rgba(5, 8, 16, 0.28);
+
+  --modal-scrim: rgba(5, 8, 16, 0.68);
+  --modal-shadow: 0 24px 56px rgba(3, 6, 14, 0.6), 0 0 0 1px rgba(81, 65, 139, 0.32);
+
+  --status-ok-bg: rgba(39, 201, 154, 0.14);
+  --status-ok-fg: #27c99a;
+  --status-warn-bg: rgba(240, 180, 90, 0.15);
+  --status-warn-fg: #f0b45a;
+  --status-err-bg: rgba(239, 68, 68, 0.16);
+  --status-err-fg: #f87171;
+
+  --scrollbar-thumb: rgba(160, 168, 188, 0.16);
+  --scrollbar-thumb-hover: rgba(160, 168, 188, 0.3);
 }
 
 *,
@@ -105,6 +245,18 @@ select {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* 全局隐藏原生滚动条视觉（100% 保留触控板与滚轮丝滑滚动，零视觉干扰） */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

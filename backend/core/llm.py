@@ -9,7 +9,8 @@ import time
 import urllib.error
 import urllib.request
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 
 from backend.core.config import Settings, get_settings
 
@@ -24,6 +25,8 @@ class LLMResponse:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     latency_ms: float = 0.0
+    finish_reason: str = ""
+    tool_calls: list[dict] = field(default_factory=list)
 
 
 class LLMError(RuntimeError):
@@ -41,9 +44,24 @@ class LLMClient(ABC):
         messages: list[dict[str, str]],
         *,
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 262144,
     ) -> LLMResponse:
         """执行一次对话补全。"""
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 262144,
+        on_delta: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[], None] | None = None,
+    ) -> LLMResponse:
+        """流式对话补全（默认回退到 chat()，子类可覆写为上游真流式）。"""
+        res = self.chat(messages, temperature=temperature, max_tokens=max_tokens)
+        if on_delta and res.content:
+            on_delta(res.content)
+        return res
 
 
 class OpenAICompatibleLLMClient(LLMClient):
@@ -68,43 +86,62 @@ class OpenAICompatibleLLMClient(LLMClient):
 
     def chat(
         self,
-        messages: list[dict[str, str]],
+        messages: list[dict],
         *,
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 262144,
+        tools: list[dict] | None = None,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         url = f"{self.base_url}/chat/completions"
-        payload = json.dumps(
-            {
-                "model": self.model,
-                "messages": messages,
-                "temperature": temperature,
-                "max_tokens": max_tokens,
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            url,
-            data=payload,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-            },
-        )
-        try:
+        req_body: dict = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        }
+        if tools:
+            req_body["tools"] = tools
+            req_body["tool_choice"] = "auto"
+        def _send_chat(body_dict: dict) -> dict:
+            req = urllib.request.Request(
+                url,
+                data=json.dumps(body_dict).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
+            )
             with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-                body = json.loads(resp.read().decode("utf-8"))
+                return json.loads(resp.read().decode("utf-8"))
+
+        try:
+            body = _send_chat(req_body)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:300]
-            raise LLMError(f"openai HTTP {exc.code}: {detail}") from exc
+            if exc.code == 400 and "max_tokens" in detail.lower() and "max_tokens" in req_body:
+                fallback_body = {k: v for k, v in req_body.items() if k != "max_tokens"}
+                try:
+                    body = _send_chat(fallback_body)
+                except urllib.error.HTTPError as exc2:
+                    detail2 = exc2.read().decode("utf-8", errors="replace")[:300]
+                    raise LLMError(f"openai HTTP {exc2.code}: {detail2}") from exc2
+                except Exception as exc2:  # noqa: BLE001
+                    raise LLMError(f"openai request failed: {exc2}") from exc2
+            else:
+                raise LLMError(f"openai HTTP {exc.code}: {detail}") from exc
         except Exception as exc:  # noqa: BLE001
             raise LLMError(f"openai request failed: {exc}") from exc
 
         choices = body.get("choices") or []
         if not choices:
             raise LLMError("openai response missing choices")
-        content = (choices[0].get("message") or {}).get("content") or ""
+        msg_obj = choices[0].get("message") or {}
+        content = msg_obj.get("content") or ""
+        raw_tcs = msg_obj.get("tool_calls") or []
+        tool_calls = [tc for tc in raw_tcs if isinstance(tc, dict)]
+        finish_reason = str(choices[0].get("finish_reason") or "")
         usage = body.get("usage") or {}
         return LLMResponse(
             content=content,
@@ -113,6 +150,117 @@ class OpenAICompatibleLLMClient(LLMClient):
             prompt_tokens=int(usage.get("prompt_tokens") or 0),
             completion_tokens=int(usage.get("completion_tokens") or 0),
             latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            finish_reason=finish_reason,
+            tool_calls=tool_calls,
+        )
+
+    def stream_chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        temperature: float = 0.2,
+        max_tokens: int = 262144,
+        on_delta: Callable[[str], None] | None = None,
+        on_reasoning: Callable[[], None] | None = None,
+    ) -> LLMResponse:
+        """基于 OpenAI 兼容 stream=true 的端到端逐 token 流式补全。"""
+        t0 = time.perf_counter()
+        url = f"{self.base_url}/chat/completions"
+        req_body = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": True,
+        }
+
+        def _make_stream_req(body_dict: dict) -> urllib.request.Request:
+            return urllib.request.Request(
+                url,
+                data=json.dumps(body_dict).encode("utf-8"),
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "Accept": "text/event-stream",
+                    "Authorization": f"Bearer {self.api_key}",
+                },
+            )
+
+        content_parts: list[str] = []
+        finish_reason = ""
+        model_name = self.model
+        prompt_tokens = 0
+        completion_tokens = 0
+        reasoning_notified = False
+
+        def _consume_stream(req_obj: urllib.request.Request) -> None:
+            nonlocal finish_reason, model_name, prompt_tokens, completion_tokens, reasoning_notified
+            with urllib.request.urlopen(req_obj, timeout=self.timeout_seconds) as resp:
+                for raw_line in resp:
+                    line = raw_line.decode("utf-8", errors="replace").strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    if chunk.get("model"):
+                        model_name = str(chunk["model"])
+                    usage = chunk.get("usage")
+                    if isinstance(usage, dict):
+                        prompt_tokens = int(usage.get("prompt_tokens") or prompt_tokens)
+                        completion_tokens = int(usage.get("completion_tokens") or completion_tokens)
+                    choices = chunk.get("choices") or []
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    if choice.get("finish_reason"):
+                        finish_reason = str(choice["finish_reason"])
+                    delta = choice.get("delta") or {}
+                    if delta.get("reasoning_content") and not reasoning_notified:
+                        reasoning_notified = True
+                        if on_reasoning:
+                            on_reasoning()
+                    piece = delta.get("content")
+                    if piece:
+                        content_parts.append(piece)
+                        if on_delta:
+                            on_delta(piece)
+
+        try:
+            _consume_stream(_make_stream_req(req_body))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", errors="replace")[:300]
+            if exc.code == 400 and "max_tokens" in detail.lower() and not content_parts:
+                fallback_body = {k: v for k, v in req_body.items() if k != "max_tokens"}
+                try:
+                    _consume_stream(_make_stream_req(fallback_body))
+                except urllib.error.HTTPError as exc2:
+                    detail2 = exc2.read().decode("utf-8", errors="replace")[:300]
+                    raise LLMError(f"openai HTTP {exc2.code}: {detail2}") from exc2
+                except Exception as exc2:  # noqa: BLE001
+                    raise LLMError(f"openai stream failed: {exc2}") from exc2
+            else:
+                raise LLMError(f"openai HTTP {exc.code}: {detail}") from exc
+        except Exception as exc:  # noqa: BLE001
+            raise LLMError(f"openai stream failed: {exc}") from exc
+
+        full_content = "".join(content_parts)
+        if prompt_tokens == 0:
+            prompt_tokens = max(1, sum(len(m.get("content", "")) for m in messages) // 4)
+        if completion_tokens == 0 and full_content:
+            completion_tokens = max(1, len(full_content) // 4)
+        return LLMResponse(
+            content=full_content,
+            model=model_name,
+            provider=self.provider,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=round((time.perf_counter() - t0) * 1000, 2),
+            finish_reason=finish_reason,
         )
 
 
@@ -127,7 +275,7 @@ class LocalExtractiveLLMClient(LLMClient):
         messages: list[dict[str, str]],
         *,
         temperature: float = 0.2,
-        max_tokens: int = 1024,
+        max_tokens: int = 262144,
     ) -> LLMResponse:
         t0 = time.perf_counter()
         user_text = next(
